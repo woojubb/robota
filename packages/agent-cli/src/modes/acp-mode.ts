@@ -15,7 +15,7 @@ import { createAcpTransport } from '@robota-sdk/agent-transport/acp';
 
 import { runAcpSlashCommand } from './acp-command-port.js';
 import { buildPooledSessionOptions } from './serve-mode.js';
-import { leaveSession, serveThenLeave } from './session-shutdown.js';
+import { leaveSession, serveStdio, serveThenLeave } from './session-shutdown.js';
 import { writeForProgram } from '../terminal-output/for-program.js';
 
 import type { TServedOutput } from './mcp-stdio-output.js';
@@ -244,24 +244,8 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
     },
   });
   transport.attach(slot);
-  let onStop: (() => void) | undefined;
-  const stopped = new Promise<void>((resolve) => {
-    onStop = resolve;
-  });
-  const signal = (): void => onStop?.();
-  process.once('SIGINT', signal);
-  process.once('SIGTERM', signal);
   await serveThenLeave({
-    serve: async () => {
-      try {
-        // A signal or the editor closing its input must reach teardown even while the carrier starts.
-        await Promise.race([transport.start(), transport.waitForClose(), stopped]);
-        await Promise.race([transport.waitForClose(), stopped]);
-      } finally {
-        process.off('SIGINT', signal);
-        process.off('SIGTERM', signal);
-      }
-    },
+    serve: (stopped) => serveStdio(transport, stopped),
     isClose: options.output.readerIsGone,
     steps: [
       { run: () => transport.stop(), failed: 'the carrier did not stop' },

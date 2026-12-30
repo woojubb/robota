@@ -40,50 +40,11 @@ import type { TScreenReaderChannel } from './screen-reader-announcement.js';
 import type { IThemeRegistry } from './theme/theme-registry.js';
 import type { ITuiAppChannelPort } from './tui-app-channel-port.js';
 import type { ITuiCliAdapter } from './tui-cli-adapter.js';
-import type { ITuiInteractionChannelOptions } from './TuiInteractionChannel.js';
+import type { ITuiSessionOptions } from './tui-channel-options.js';
 import type { ITuiClientCommands } from './wire-tui-client-commands.js';
-import type {
-  TProviderCredentialResolver,
-  IToolWithEventService,
-  TProviderDefinition,
-} from '@robota-sdk/agent-core';
-import type { TPermissionMode } from '@robota-sdk/agent-core';
-import type {
-  IBackgroundTaskRunner,
-  ICommandHostAdapters,
-  IFrameworkHost,
-  IOutputStylePrompt,
-  ICommandModule,
-  IRemoteCommandPolicy,
-  TSubagentRunnerFactory,
-  IAgentDefinition,
-  TShellExecFn,
-  CommandRegistry,
-  IMemoryStore,
-  IPromptHistoryOptions,
-  IAutomaticMemoryConfig,
-  IPerTurnRecallConfig,
-  TWorkspaceProjectAccess,
-  IEditCheckpointStore,
-  TInteractiveSessionOptions,
-  IOrgPolicy,
-  IProviderErrorGuidance,
-  IProjectSettingsPath,
-  IContributionSource,
-  ISkillRootDescriptor,
-  IHostSettingsSource,
-  IToolCallHandoffPolicy,
-  ICreateSessionOptions,
-  ILivePromptTracePort,
-  TSessionProviderOptions,
-  TSessionShutdownOutcome,
-} from '@robota-sdk/agent-framework';
+import type { IEditCheckpointStore, TSessionProviderOptions, TSessionShutdownOutcome } from '@robota-sdk/agent-framework';
 import type { TReducedMotionOverride } from '@robota-sdk/agent-interface/command';
-import type {
-  IInteractiveSessionStore,
-  IPromptHistorySource,
-} from '@robota-sdk/agent-interface/session';
-import type { ITransportRegistryView } from '@robota-sdk/agent-interface/transport';
+import type { IPromptHistorySource } from '@robota-sdk/agent-interface/session';
 
 /**
  * The provider is the seam's: a model-step provider, or a managed one that runs its own loop and so
@@ -91,168 +52,32 @@ import type { ITransportRegistryView } from '@robota-sdk/agent-interface/transpo
  */
 export type IRenderOptions = IRenderOptionsBase & TSessionProviderOptions;
 
-export interface IRenderOptionsBase {
-  /** The platform the TUI's sessions run on; `{}` is a host with nothing to lend. */
-  host: IFrameworkHost;
-  cwd: string;
-  livePromptTrace?: ILivePromptTracePort;
+/** Presentation settings and per-session factories stay in the renderer. */
+export interface IRenderOptionsBase extends ITuiSessionOptions {
   /** Product identity for terminal labels, title, and host-facing copy. */
   productDisplayName?: string;
-  modelCommandToolPrefix?: string;
-  subagentHookEnvironmentNames?: ICreateSessionOptions['subagentHookEnvironmentNames'];
-  observerFailureWarningCode?: ICreateSessionOptions['observerFailureWarningCode'];
-  commandHookShell?: string;
-  /** Skip instruction files and plugin discovery (`--safe-mode`). */
-  bare?: boolean;
-  /** Run no hook the settings layers declare (`--safe-mode`). */
-  skipConfiguredHooks?: boolean;
-  promptFileReferenceTag?: string;
-  providerErrorGuidance?: IProviderErrorGuidance;
-  projectAccess?: TWorkspaceProjectAccess;
-  projectSettingsPaths?: readonly IProjectSettingsPath[];
-  baselinePermissionAllow?: readonly string[];
-  /** Host-selected task-context root; absent means no framework task-directory scan. */
-  taskContext?: { readonly enabled?: boolean; readonly dir?: string };
-  contributionSources?: readonly IContributionSource[];
-  skillRoots?: readonly ISkillRootDescriptor[];
-  userSettingsSources?: readonly IHostSettingsSource[];
-  environment?: Readonly<Record<string, string | undefined>>;
-  resolveProviderCredential?: TProviderCredentialResolver;
-  /**
-   * The org policy, forwarded to the session so `blockedCommands` is
-   * enforced on the direct CLI path as well as under `--serve`.
-   *
-   * DECLARED, not merely spread through: `toChannelOptions` below copies field by field, so it
-   * drops a field this type does not have. A shell that forwards the policy with a conditional
-   * spread would not hear of that, because a spread bypasses TypeScript's excess-property check;
-   * written plainly, a missing declaration does not compile.
-   */
-  orgPolicy?: IOrgPolicy | undefined;
   /**
    * Builds the authority- and permission-backed edit checkpoint store for one session; absent, no
    * session keeps checkpoints. A factory, not a store: a session switch builds the next channel
    * while the old session may still be finishing a turn, and a store holds one turn in progress.
    */
   createEditCheckpointStore?: () => IEditCheckpointStore;
-  /** The host's way to build each external-event grant's verifier; absent, no grant opens. */
-  externalEventVerifierFactory?: TInteractiveSessionOptions['externalEventVerifierFactory'];
-  /**
-   * The run's grant history, handed to every session this TUI builds so a switch replays no
-   * spent token and resets no rate. DECLARED for the reason `orgPolicy` above is.
-   */
-  externalEventGrantHistory?: TInteractiveSessionOptions['externalEventGrantHistory'];
   providerOverride?: string | undefined;
-  /**
-   * Forwarded to the session so `/provider switch` can construct the provider it switches TO.
-   *
-   * The session cannot discover these — they are assembled at the composition root from the provider
-   * packages. Without them the hot-swap throws with an empty supported-list, which is the failure
-   * this option exists to prevent rather than a nicety.
-   */
-  providerDefinitions?: readonly TProviderDefinition[];
   providerType?: string | undefined;
   modelId?: string;
-  /** Resolves a short model name in an agent definition or fork skill to a full model id. */
-  modelAliases?: ITuiInteractionChannelOptions['modelAliases'];
-  /** Resolved provider-neutral response style. */
-  outputStyle?: IOutputStylePrompt;
-  /** Resolved preset effort, forwarded to the session's `effort` seam. */
-  effort?: ITuiInteractionChannelOptions['effort'];
-  temperature?: number;
-  maxOutputTokens?: number;
-  /** Preset prompt seed, distinct from the replacing `systemPrompt` option. */
-  presetSystemPrompt?: string;
-  /** The product's own prompt sections, kept through a live preset switch. */
-  productSections?: ITuiInteractionChannelOptions['productSections'];
-  /** CLI-sourced additive prompt text, composed before the TUI is rendered. */
-  appendSystemPrompt?: string;
-  responseFormat?: ITuiInteractionChannelOptions['responseFormat'];
-  language?: string;
-  permissionMode?: TPermissionMode;
-  maxTurns?: number;
-  allowedTools?: readonly string[];
-  deniedTools?: readonly string[];
   version?: string;
-  sessionStore?: IInteractiveSessionStore;
-  disableSessionLoops?: boolean;
-  resolveDefaultLoopPrompt?: () => string;
-  resumeSessionId?: string;
-  /**
-   * The SHA-256 of the stored record bytes the person accepted as theirs for `resumeSessionId`. Over a
-   * store that seals, a resumed record that is not shown to be the owner's is resumed only if it is
-   * exactly these bytes; the product shell sets it once the person has said the record is theirs.
-   * Applies to the startup session only: a later switch carries the digest of its own pick.
-   */
-  acceptedDigest?: string;
   showSessionPickerOnStart?: boolean;
   /** Text a deep link prefilled into the composer. Never submitted on its own. */
   initialInput?: string;
   /** Where that text came from; `external-link` renders the provenance notice. */
   initialInputOrigin?: 'external-link';
-  forkSession?: boolean;
-  /** The startup session is the target of a `/cd` from this directory. */
-  workspaceMovedFrom?: string;
-  sessionName?: string;
-  backgroundTaskRunners?: IBackgroundTaskRunner[];
-  /** The tool-call handoff policy the composition root computed for this runtime. */
-  toolCallHandoff?: IToolCallHandoffPolicy;
-  subagentRunnerFactory?: TSubagentRunnerFactory;
-  /**
-   * Subagent definitions contributed by the composition root (the capability packs
-   * `assembleProduct` merged). Forwarded to the session's `agentDefinitions` seam; absent ⇒ unchanged.
-   */
-  agentDefinitions?: readonly IAgentDefinition[];
-  agentDefinitionRoots?: readonly string[];
-  pluginDirectories?: { readonly user?: string; readonly project?: string };
-  /**
-   * Tools contributed by the composition root (the capability packs `assembleProduct` merged)
-   * and, when the profile hands the packs the whole tool surface, the suppressed framework default tier
-   * (`defaultTools: []`). Forwarded to the session's tool-composition seam; absent ⇒ unchanged.
-   */
-  additionalTools?: IToolWithEventService[];
-  defaultTools?: readonly IToolWithEventService[];
-  /** The sandbox the shell tools run under, so the session can let a confined command skip the prompt. */
-  sandboxClient?: ICreateSessionOptions['sandboxClient'];
-  toolExecutionPolicy?: ICreateSessionOptions['toolExecutionPolicy'];
-  commandModules?: readonly ICommandModule[];
-  commandHostAdapters?: ICommandHostAdapters;
-  shellExec?: TShellExecFn;
-  /** Optional remote-command policy (allow-by-default; local == remote). */
-  remoteCommandPolicy?: IRemoteCommandPolicy;
   startupUpdateNotice?: Promise<string | undefined>;
-  transportRegistry?: ITransportRegistryView;
-  bindTransports?: ITuiInteractionChannelOptions['bindTransports'];
   cliAdapter: ITuiCliAdapter;
-  reloadPluginCommandSource?: (registry: CommandRegistry) => void;
-  agentName?: string;
-  /** Active preset id selected at startup (runtime state). Defaults to 'default'. */
-  activePresetId?: string;
-  /** Preset persona block composed as a `source: 'persona'` system-prompt section (priority 5). */
-  persona?: string;
-  /** Preset execution capability: activate agent runtime + subagent/background dispatch. */
-  enableParallelSubagents?: boolean;
-  /** Preset execution capability: run a post-task self-verification step. */
-  selfVerification?: boolean;
   /**
    * Called with each live channel (including session-switch re-creations). Lets the embedding
    * product wire process-level concerns (error routing into the live session).
    */
   onChannelReady?: (channel: TuiInteractionChannel) => void;
-  /**
-   * Optional durable-memory store injected by the surface (agent-cli). Forwarded to the
-   * channel → `buildRuntimeSession`; absent ⇒ memory OFF. Enablement is surface-owned.
-   */
-  memoryStore?: IMemoryStore;
-  /** Optional automatic post-turn capture policy (absent ⇒ capture OFF). */
-  automaticMemory?: IAutomaticMemoryConfig;
-  /** Optional per-turn recall policy (absent ⇒ recall OFF, startup-only injection). */
-  recallMemory?: IPerTurnRecallConfig;
-  /**
-   * The resolved screen-reader mode. DECLARED, not spread through — `toChannelOptions`
-   * below copies field by field, so an undeclared field compiles, arrives and is silently dropped
-   * (the containment hazard the `orgPolicy` comment above records). Absent ⇒ mode OFF.
-   */
-  screenReader?: boolean | undefined;
   /** Host-selected raw timing overrides; absent values use the renderer's defaults. */
   screenReaderPacing?: IScreenReaderPacingOverrides;
   /** Host-selected cursor and turn-mark overrides; absent values use terminal detection. */
@@ -265,7 +90,7 @@ export interface IRenderOptionsBase {
   keybindingsSource?: IKeybindingsSource;
   /**
    * The theme catalogue this run renders from, shared with the optional `/theme`
-   * command. DECLARED, not spread — see the `screenReader` note above. Absent ⇒ the built-ins.
+   * command. Absent ⇒ the built-ins.
    */
   themeRegistry?: IThemeRegistry;
   /** Reduced motion as the product shell resolved it (settings ← env ← flag). */
@@ -277,13 +102,7 @@ export interface IRenderOptionsBase {
    * `true` forces DECSET 1004 on, `false` is the kill switch, absent ⇒ on for an interactive TTY.
    */
   focusReporting?: boolean | undefined;
-  /**
-   * Prompt history, resolved by the product shell. `promptHistory` is the session-side
-   * writer (forwarded to the channel like `memoryStore`); `promptHistorySource` and
-   * `promptHistoryProject` feed the input area's Ctrl+R search. DECLARED, not spread through — the
-   * projection below copies field by field. Absent ⇒ nothing is written and `ctrl+r` is inert.
-   */
-  promptHistory?: IPromptHistoryOptions;
+  /** The session writes prompt history. Its source and project feed the input’s Ctrl+R search. */
   promptHistorySource?: IPromptHistorySource;
   promptHistoryProject?: string;
 }

@@ -1,25 +1,10 @@
-import type { IWsSessionState } from '../hooks/useSessionClient.js';
+import type { IPersonalUsageState, IWsSessionState } from '../hooks/session-client-types.js';
 
 export type TUsageBreakdown = 'model' | 'provider' | 'surface' | 'source' | 'activity';
 
-export type TPersonalUsageDashboardState = Pick<
-  IWsSessionState,
-  | 'personalUsageStatus'
-  | 'personalUsageReport'
-  | 'personalUsageError'
-  | 'requestPersonalUsage'
-  | 'storedSessionUsageStatus'
-  | 'storedSessionUsageReport'
-  | 'storedSessionUsageSessionId'
-  | 'storedSessionUsageError'
-  | 'requestStoredSessionUsage'
-  | 'currentSessionUsageStatus'
-  | 'currentSessionUsageReport'
-  | 'requestCurrentSessionUsage'
-  // The dashboard names a session from this workspace's own local listing (see `sessionTitle()` in
-  // `SessionSidebar.tsx`) instead of any content carried in the report itself.
-  | 'sessionListing'
->;
+// Titles come from this workspace’s local listing, never from the report.
+export type TPersonalUsageDashboardState = IPersonalUsageState &
+  Pick<IWsSessionState, 'sessionListing'>;
 
 export type TPersonalUsageReport = NonNullable<TPersonalUsageDashboardState['personalUsageReport']>;
 

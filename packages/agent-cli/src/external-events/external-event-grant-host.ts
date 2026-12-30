@@ -1,4 +1,5 @@
 import type {
+  ICommandExternalEventGrant,
   IExternalEventSource,
   IExternalEventSourceOptions,
 } from '@robota-sdk/agent-framework';
@@ -17,11 +18,7 @@ export interface IExternalEventGrantCounters {
   readonly settled: Partial<Record<TExternalEventSettlementOutcome, number>>;
 }
 
-export interface IExternalEventGrantRow {
-  readonly grantId: string;
-  /** Which kind of principal the grant pins; never its value. */
-  readonly principal: 'subject' | 'client';
-  readonly state: 'open' | 'revoked';
+export interface IExternalEventGrantRow extends ICommandExternalEventGrant {
   readonly counters: IExternalEventGrantCounters;
 }
 

@@ -9,6 +9,7 @@
 import { isObserverMessageType } from '@robota-sdk/agent-transport';
 import { useState, useEffect, useRef, useCallback } from 'react';
 
+import { nextRequestId } from './request-id.js';
 import { excludedCommandMessage, isExcludedCommand } from './excluded-commands.js';
 import {
   applyPromptEvent,
@@ -72,15 +73,8 @@ export type {
   TMakeSessionClient,
 } from './session-client-types.js';
 
-let msgCounter = 0;
 function nextId(): string {
-  return `msg_${++msgCounter}_${Date.now()}`;
-}
-
-let silentCommandRequestCounter = 0;
-function nextSilentCommandRequestId(): string {
-  silentCommandRequestCounter += 1;
-  return `silent_command_${silentCommandRequestCounter}_${Date.now()}`;
+  return nextRequestId('msg');
 }
 
 /**
@@ -538,7 +532,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   const sendCommandSilently = useCallback(
     (name: string, args?: string, sessionId?: string): void => {
       if (hosted && !sessionReadyRef.current) return;
-      const requestId = nextSilentCommandRequestId();
+      const requestId = nextRequestId('silent_command');
       silentCommandRequestIdsRef.current.add(requestId);
       send({
         type: 'command',

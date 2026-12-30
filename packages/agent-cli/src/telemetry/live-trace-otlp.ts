@@ -20,13 +20,13 @@ import { LIVE_CONTENT_SETTINGS, resolveLiveContentPolicy } from './live-content-
 import { createLiveTelemetryResource } from './live-resource.js';
 import { nameAcceptedTelemetryVariables } from './live-telemetry-env.js';
 import {
-  buildOtlpRequestHeaders, mergeOtlpHeaderMaps, otlpProtobufRequestHeaders, parseOtlpHeaderSetting,
+  buildOtlpRequestHeaders, mergeOtlpHeaderMaps, parseOtlpHeaderSetting,
 } from './live-otlp-headers.js';
+import { createLivePromptQueue, reportLiveFailure, type TLivePromptFailure } from './live-delivery.js';
+import { postOtlp, type TOtlpSignal } from './live-otlp-http.js';
 import { writeForProgram } from '../terminal-output/for-program.js';
 import type { TOtlpHeaderMap } from './live-otlp-headers.js';
 import type { ILiveTelemetryHostResource, ILiveTelemetryResource } from './live-resource.js';
-
-const MAX_PENDING_BATCHES = 8;
 
 export interface INodeOtlpLiveTracePort extends ILivePromptTracePort {
   /** Drain accepted batches before the process exits. No batch is retried after a failed export. */
@@ -46,11 +46,8 @@ export interface INodeOtlpLiveTraceOptions {
   agentName?: string;
 }
 
-type TOtlpSignal = 'traces' | 'metrics' | 'logs';
-
 /** Content-free diagnostics; `content-delivery-failed` is the separate content channel's own scope. */
-export type TLiveTelemetryFailureCode =
-  | 'projection-failed' | 'enqueue-failed' | 'delivery-failed' | 'content-delivery-failed';
+export type TLiveTelemetryFailureCode = TLivePromptFailure | 'content-delivery-failed';
 
 const SUPPORTED_SETTINGS = new Set([
   'ENABLED', 'TRACES', 'METRICS', 'LOGS', 'OTLP_PROTOCOL', 'OTLP_ENDPOINT',
@@ -338,14 +335,6 @@ export function resolveNodeOtlpLiveLogEndpoint(
   env: Readonly<Record<string, string | undefined>>,
 ): string | undefined { return resolveNodeOtlpLiveSignalEndpoint(env, 'logs'); }
 
-function reportFailure(options: INodeOtlpLiveTraceOptions, code: 'delivery-failed'): void {
-  try {
-    void Promise.resolve(options.onFailure?.(code)).catch(() => undefined);
-  } catch {
-    // Diagnostics must not create an unhandled rejection or affect the turn.
-  }
-}
-
 const OTLP_SPAN_KIND = { internal: SpanKind.INTERNAL, client: SpanKind.CLIENT } as const;
 
 async function sendBatch(
@@ -358,33 +347,7 @@ async function sendBatch(
     export(spans: ReadableSpan[], callback) {
       void (async () => {
         const body = ProtobufTraceSerializer.serializeRequest(spans);
-        if (!body) throw new Error('Could not encode OTLP traces.');
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: otlpProtobufRequestHeaders(headers),
-          body: Buffer.from(body),
-          redirect: 'error',
-          signal: AbortSignal.timeout(5000),
-        });
-        if (response.status !== 200) throw new Error('OTLP collector rejected traces.');
-        if (!response.headers.get('content-type')?.startsWith('application/x-protobuf')) {
-          throw new Error('OTLP collector returned the wrong response type.');
-        }
-        const chunks: Uint8Array[] = [];
-        let length = 0;
-        if (response.body) {
-          for await (const chunk of response.body) {
-            length += chunk.byteLength;
-            if (length > 65_536) throw new Error('OTLP response exceeded the size limit.');
-            chunks.push(chunk);
-          }
-        }
-        if (length > 0) {
-          const decoded = ProtobufTraceSerializer.deserializeResponse(Buffer.concat(chunks));
-          if ((decoded.partialSuccess?.rejectedSpans ?? 0) > 0) {
-            throw new Error('OTLP collector partially rejected traces.');
-          }
-        }
+        await postOtlp('traces', endpoint, headers, body);
       })().then(
         () => callback({ code: ExportResultCode.SUCCESS }),
         (error: unknown) => callback({ code: ExportResultCode.FAILED, error: error instanceof Error ? error : new Error('OTLP export failed.') }),
@@ -437,40 +400,10 @@ async function sendBatch(
 /** Node-only host adapter; framework turns never wait for the network. */
 export function createNodeOtlpLiveTracePort(options: INodeOtlpLiveTraceOptions): INodeOtlpLiveTracePort {
   const resource = options.resource ?? createLiveTelemetryResource();
-  const pending: ILivePromptTraceBatch[] = [];
-  let worker: Promise<void> | undefined;
-  let closed = false;
-  const drain = async (): Promise<void> => {
-    while (pending.length > 0) {
-      const batch = pending.shift()!;
-      try {
-        await sendBatch(batch, options.endpoint, resource, options.headers, options.semconv ?? 'agent', options.agentName);
-      } catch {
-        // A failing destination must not make process exit retry every queued turn serially.
-        pending.length = 0;
-        reportFailure(options, 'delivery-failed');
-      }
-    }
-  };
-  const start = (): void => {
-    if (worker || pending.length === 0) return;
-    worker = drain().finally(() => {
-      worker = undefined;
-      start();
-    });
-  };
-  return {
-    enqueue(batch) {
-      if (closed || pending.length >= MAX_PENDING_BATCHES) throw new Error('Live trace queue unavailable.');
-      pending.push(batch);
-      start();
-    },
-    ...(options.onFailure ? { onFailure: options.onFailure } : {}),
-    async shutdown() {
-      closed = true;
-      while (worker) await worker;
-    },
-  };
+  return createLivePromptQueue('trace', (batch) =>
+    sendBatch(batch, options.endpoint, resource, options.headers, options.semconv ?? 'agent', options.agentName),
+    options.onFailure,
+  );
 }
 
 /**
@@ -611,8 +544,7 @@ function combinePorts(
       for (const port of ports) {
         try { port.enqueue(batch); }
         catch {
-          try { void Promise.resolve(onFailure?.('enqueue-failed')).catch(() => undefined); }
-          catch { /* diagnostics are isolated */ }
+          reportLiveFailure(() => onFailure?.('enqueue-failed'));
         }
       }
     },

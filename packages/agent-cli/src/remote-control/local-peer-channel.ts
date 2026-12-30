@@ -54,6 +54,8 @@ import {
   type TFileSendOutcome,
 } from '@robota-sdk/agent-transport/node';
 
+import { replayingFirst } from '../peer-files/replaying-first.js';
+
 import type {
   IFileFrameChannel,
   IFileOffer,
@@ -206,6 +208,17 @@ function admitOrThrow(socketPath: string, expectedUid: number): void {
         `nothing about its sender. ${admission.reason ?? 'No reason was given.'}`,
     );
   }
+}
+
+/** Every outbound channel admits the resolved socket before opening a connection. */
+function connectPeer(directory: string, id: string, expectedUid: number): Promise<Socket> {
+  const socketPath = peerSocketPath(directory, id);
+  admitOrThrow(socketPath, expectedUid);
+  return new Promise((resolve, reject) => {
+    const socket = createConnection(socketPath);
+    socket.once('connect', () => resolve(socket));
+    socket.once('error', reject);
+  });
 }
 
 /**
@@ -365,13 +378,7 @@ async function confirmSender(
   expectedUid: number,
 ): Promise<boolean> {
   try {
-    const socketPath = peerSocketPath(guardedDirectory, claimed);
-    admitOrThrow(socketPath, expectedUid);
-    const socket = await new Promise<Socket>((resolve, reject) => {
-      const connection = createConnection(socketPath);
-      connection.once('connect', () => resolve(connection));
-      connection.once('error', reject);
-    });
+    const socket = await connectPeer(guardedDirectory, claimed, expectedUid);
     const request: IConfirmRequest = {
       confirm: { id: sending.id, to: receiver, digest: sending.digest },
     };
@@ -502,22 +509,7 @@ export async function listenForPeerMessages(options: IPeerListenerOptions): Prom
       refuse('declined', 'this session does not take hand-offs.');
       return;
     }
-    // The receiver reads the first frame as its first; it arrives now, after the receiver listens,
-    // and only to the first subscriber.
-    let pending: string | undefined = first;
-    options.onHandoff(
-      { sessionId: from },
-      {
-        ...channel,
-        onFrame: (handler) => {
-          const stop = channel.onFrame(handler);
-          const replay = pending;
-          pending = undefined;
-          if (replay !== undefined) queueMicrotask(() => handler(replay));
-          return stop;
-        },
-      },
-    );
+    options.onHandoff({ sessionId: from }, replayingFirst(channel, first));
   };
 
   const server: Server = createServer((socket) => {
@@ -592,15 +584,9 @@ export async function listenForPeerMessages(options: IPeerListenerOptions): Prom
       if (inFlight.has(key)) {
         throw new Error(`local peer channel: file ${offer.transferId} is already being sent.`);
       }
-      const socketPath = peerSocketPath(options.guardedDirectory, targetSessionId);
-      admitOrThrow(socketPath, expectedUid);
       inFlight.set(key, { to: targetSessionId, digest: offerDigest(offer) });
       try {
-        const socket = await new Promise<Socket>((resolve, reject) => {
-          const connection = createConnection(socketPath);
-          connection.once('connect', () => resolve(connection));
-          connection.once('error', reject);
-        });
+        const socket = await connectPeer(options.guardedDirectory, targetSessionId, expectedUid);
         const channel = socketFrameChannel(socket);
         // The opening carries the offer for the receiver to confirm; the carrier's own offer frame
         // is then consumed from it rather than sent a second time.
@@ -629,13 +615,7 @@ export async function listenForPeerMessages(options: IPeerListenerOptions): Prom
       }
     },
     openHandoffChannel: async (targetSessionId: string): Promise<IFileFrameChannel> => {
-      const socketPath = peerSocketPath(options.guardedDirectory, targetSessionId);
-      admitOrThrow(socketPath, expectedUid);
-      const socket = await new Promise<Socket>((resolve, reject) => {
-        const connection = createConnection(socketPath);
-        connection.once('connect', () => resolve(connection));
-        connection.once('error', reject);
-      });
+      const socket = await connectPeer(options.guardedDirectory, targetSessionId, expectedUid);
       const channel = socketFrameChannel(socket);
       const id = randomUUID();
       const key = `handoff:${id}`;
@@ -685,14 +665,11 @@ export interface IPeerSendOptions {
  * that directory's guarantees, and connecting first would already have handed the text over.
  */
 export async function sendPeerMessage(options: IPeerSendOptions): Promise<IPeerMessageAck> {
-  const socketPath = peerSocketPath(options.guardedDirectory, options.targetSessionId);
-  admitOrThrow(socketPath, options.expectedUid ?? process.getuid?.() ?? 0);
-
-  const socket = await new Promise<Socket>((resolve, reject) => {
-    const connection = createConnection(socketPath);
-    connection.once('connect', () => resolve(connection));
-    connection.once('error', reject);
-  });
+  const socket = await connectPeer(
+    options.guardedDirectory,
+    options.targetSessionId,
+    options.expectedUid ?? process.getuid?.() ?? 0,
+  );
 
   socket.write(`${JSON.stringify(options.message)}\n`);
   const line = await readLine(socket, LINE_TIMEOUT_MS);

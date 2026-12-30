@@ -12,13 +12,9 @@ import type { IOtelMetricSample, TOtelProjectionMode } from '@robota-sdk/agent-t
 import { aggregateMetricSamples } from './live-metric-genai.js';
 import { createLiveTelemetryResource } from './live-resource.js';
 import type { ILiveTelemetryResource } from './live-resource.js';
-import { otlpProtobufRequestHeaders } from './live-otlp-headers.js';
-
-const MAX_PENDING_BATCHES = 8;
-
-function hrTime(milliseconds: number): HrTime {
-  return [Math.floor(milliseconds / 1000), (milliseconds % 1000) * 1_000_000];
-}
+import { createLivePromptQueue, type TLivePromptFailure } from './live-delivery.js';
+import { postOtlp } from './live-otlp-http.js';
+import { hrTime } from './live-timing.js';
 
 interface IMetricWindow {
   /** Unique per host exporter; concurrent CLI processes cannot write the same metric stream. */
@@ -251,39 +247,13 @@ async function sendMetrics(
   const projected = projectLivePromptMetrics(batch, window, metricAttributes, naming);
   if (projected.scopeMetrics.every((scopeMetrics) => scopeMetrics.metrics.length === 0)) return;
   const body = ProtobufMetricsSerializer.serializeRequest(projected);
-  if (!body || body.byteLength > 1_048_576) throw new Error('Invalid OTLP metric payload.');
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: otlpProtobufRequestHeaders(headers),
-    body: Buffer.from(body),
-    redirect: 'error',
-    signal: AbortSignal.timeout(5000),
-  });
-  if (response.status !== 200 ||
-    !response.headers.get('content-type')?.startsWith('application/x-protobuf')) {
-    throw new Error('OTLP collector rejected metrics.');
-  }
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  if (response.body) {
-    for await (const chunk of response.body) {
-      length += chunk.byteLength;
-      if (length > 65_536) throw new Error('OTLP metric response exceeded the size limit.');
-      chunks.push(chunk);
-    }
-  }
-  if (length > 0) {
-    const decoded = ProtobufMetricsSerializer.deserializeResponse(Buffer.concat(chunks));
-    if ((decoded.partialSuccess?.rejectedDataPoints ?? 0) > 0) {
-      throw new Error('OTLP collector partially rejected metrics.');
-    }
-  }
+  await postOtlp('metrics', endpoint, headers, body);
 }
 
 /** The host owns delivery and drains it on exit; a failing collector never fails the turn. */
 export function createNodeOtlpLiveMetricPort(
   endpoint: string,
-  onFailure?: (code: 'projection-failed' | 'enqueue-failed' | 'delivery-failed') => void,
+  onFailure?: (code: TLivePromptFailure) => void,
   resource: ILiveTelemetryResource = createLiveTelemetryResource(),
   /** Static headers prebuilt at startup; the sender's own content type always overrides them. */
   headers?: Headers,
@@ -292,48 +262,13 @@ export function createNodeOtlpLiveMetricPort(
   /** Parsed once at the config boundary from `PRODUCT_TELEMETRY_SEMCONV`; `agent` by default. */
   naming: ILiveMetricNaming = { semconv: 'agent' },
 ): ILivePromptTracePort & { shutdown(): Promise<void> } {
-  const pending: ILivePromptTraceBatch[] = [];
-  let worker: Promise<void> | undefined;
-  let closed = false;
-  const instanceId = resource.instanceId;
   let previousEndMs: number | undefined;
-  const reportFailure = (): void => {
-    try { void Promise.resolve(onFailure?.('delivery-failed')).catch(() => undefined); }
-    catch { /* diagnostics are isolated */ }
-  };
-  const drain = async (): Promise<void> => {
-    while (pending.length > 0) {
-      try {
-        const endMs = Math.max(Date.now(), (previousEndMs ?? 0) + 1);
-        const startMs = previousEndMs ?? endMs - 1;
-        previousEndMs = endMs;
-        await sendMetrics(pending.shift()!, endpoint, {
-          instanceId, resource, startTime: hrTime(startMs), endTime: hrTime(endMs),
-        }, headers, metricAttributes, naming);
-      }
-      catch {
-        pending.length = 0;
-        reportFailure();
-      }
-    }
-  };
-  const start = (): void => {
-    if (worker || pending.length === 0) return;
-    worker = drain().finally(() => {
-      worker = undefined;
-      start();
-    });
-  };
-  return {
-    ...(onFailure ? { onFailure } : {}),
-    enqueue(batch) {
-      if (closed || pending.length >= MAX_PENDING_BATCHES) throw new Error('Live metric queue unavailable.');
-      pending.push(batch);
-      start();
-    },
-    async shutdown() {
-      closed = true;
-      while (worker) await worker;
-    },
-  };
+  return createLivePromptQueue('metric', (batch) => {
+    const endMs = Math.max(Date.now(), (previousEndMs ?? 0) + 1);
+    const startMs = previousEndMs ?? endMs - 1;
+    previousEndMs = endMs;
+    return sendMetrics(batch, endpoint, {
+      instanceId: resource.instanceId, resource, startTime: hrTime(startMs), endTime: hrTime(endMs),
+    }, headers, metricAttributes, naming);
+  }, onFailure);
 }

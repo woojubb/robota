@@ -5,32 +5,31 @@
  * the export worker, per batch.
  */
 import { TraceFlags } from '@opentelemetry/api';
-import type { HrTime } from '@opentelemetry/api';
 import { SeverityNumber } from '@opentelemetry/api-logs';
 import { ProtobufLogsSerializer } from '@opentelemetry/otlp-transformer';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import type { ReadableLogRecord } from '@opentelemetry/sdk-logs';
+import { isMintedSpanId } from '@robota-sdk/agent-core';
 import type {
   ILivePromptContentBatch,
   ILivePromptContentItem,
   ILivePromptContentPolicy,
   TLivePromptContentKind,
 } from '@robota-sdk/agent-interface/analytics';
-import { otlpProtobufRequestHeaders } from './live-otlp-headers.js';
+import { createLiveDeliveryQueue, reportLiveFailure } from './live-delivery.js';
+import { postOtlp } from './live-otlp-http.js';
+import { hrTime } from './live-timing.js';
 import { prepareLiveContentRedactor } from './live-content-redaction.js';
 import type { ILiveContentRedactionContext, TLiveContentRedactor } from './live-content-redaction.js';
 import { safeLiveToolCallId } from './live-resource.js';
 import type { ILiveTelemetryResource } from './live-resource.js';
 
-/** Queued batches; each holds at most one turn's bounded text, so this caps the channel's memory. */
-const MAX_PENDING_BATCHES = 4;
 /** Total post-redaction body bytes one request may export. */
 export const LIVE_CONTENT_BATCH_BODY_BUDGET = 768 * 1024;
 /** Items one request may export. */
 export const LIVE_CONTENT_BATCH_MAX_ITEMS = 64;
 /** Items one batch may export: a prompt, a response and the framework's tool item limit. */
 export const LIVE_CONTENT_TURN_MAX_ITEMS = 2 + 128;
-const SPAN_ID = /^(?!0{16}$)[0-9a-f]{16}$/u;
 const TOOL_NAME = /^[A-Za-z0-9._:/-]+$/u;
 const KINDS: readonly TLivePromptContentKind[] = ['user-prompt', 'assistant-response', 'tool-arguments', 'tool-output'];
 
@@ -47,12 +46,6 @@ export interface INodeOtlpLiveContentOptions {
   readonly policy: ILivePromptContentPolicy;
   readonly redaction: ILiveContentRedactionContext;
   readonly onFailure?: (code: 'content-delivery-failed') => void;
-}
-
-function hrTime(iso: string): HrTime {
-  const milliseconds = Date.parse(iso);
-  if (!Number.isSafeInteger(milliseconds) || milliseconds < 0) throw new Error('Invalid live content timestamp.');
-  return [Math.floor(milliseconds / 1000), (milliseconds % 1000) * 1_000_000];
 }
 
 function toolAttributes(item: ILivePromptContentItem): Record<string, string> {
@@ -95,7 +88,7 @@ export function projectLiveContentLogs(
   };
   const spanContext = (spanId: string | undefined) => ({
     traceId: batch.root.traceId,
-    spanId: spanId !== undefined && SPAN_ID.test(spanId) ? spanId : batch.root.spanId,
+    spanId: spanId !== undefined && isMintedSpanId(spanId) ? spanId : batch.root.spanId,
     traceFlags: TraceFlags.NONE,
   });
   const omitted = new Map<TLivePromptContentKind, number>();
@@ -160,82 +153,19 @@ export function projectLiveContentLogs(
   return chunks;
 }
 
-async function post(records: ReadableLogRecord[], endpoint: string, headers: Headers | undefined): Promise<void> {
-  const body = ProtobufLogsSerializer.serializeRequest(records);
-  if (!body || body.byteLength > 1_048_576) throw new Error('Invalid OTLP content payload.');
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: otlpProtobufRequestHeaders(headers),
-    body: Buffer.from(body),
-    redirect: 'error',
-    signal: AbortSignal.timeout(5000),
-  });
-  if (response.status !== 200 ||
-    !response.headers.get('content-type')?.startsWith('application/x-protobuf')) {
-    throw new Error('OTLP collector rejected content logs.');
-  }
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  if (response.body) {
-    for await (const chunk of response.body) {
-      length += chunk.byteLength;
-      if (length > 65_536) throw new Error('OTLP content response exceeded the size limit.');
-      chunks.push(chunk);
-    }
-  }
-  if (length > 0) {
-    const decoded = ProtobufLogsSerializer.deserializeResponse(Buffer.concat(chunks));
-    if ((decoded.partialSuccess?.rejectedLogRecords ?? 0) > 0) throw new Error('OTLP collector partially rejected content logs.');
-  }
-}
-
 /** Node-only host adapter for content records; the framework never waits for it. */
 export function createNodeOtlpLiveContentPort(options: INodeOtlpLiveContentOptions): INodeOtlpLiveContentPort {
-  const pending: ILivePromptContentBatch[] = [];
-  let worker: Promise<void> | undefined;
-  let closed = false;
-  const reportFailure = (): void => {
-    try { void Promise.resolve(options.onFailure?.('content-delivery-failed')).catch(() => undefined); }
-    catch { /* diagnostics are isolated */ }
-  };
-  const drain = async (): Promise<void> => {
-    while (pending.length > 0) {
-      const batch = pending.shift()!;
-      let redactor: TLiveContentRedactor | undefined;
-      try { redactor = prepareLiveContentRedactor(options.redaction); }
-      catch { redactor = undefined; }
-      try {
-        // One request per chunk, in order; the first failure abandons the rest of the batch.
-        for (const chunk of projectLiveContentLogs(batch, new Date(), options.resource, options.policy, redactor)) {
-          await post(chunk, options.endpoint, options.headers);
-        }
-        // Unreadable secrets drop the batch's content; that is a delivery failure, even though the
-        // content-free omission record was sent.
-        if (!redactor) reportFailure();
-      } catch {
-        // Only this queue is cleared: content-free logs have their own.
-        pending.length = 0;
-        reportFailure();
-      }
+  const failed = (): void => options.onFailure?.('content-delivery-failed');
+  const deliver = async (batch: ILivePromptContentBatch): Promise<void> => {
+    let redactor: TLiveContentRedactor | undefined;
+    try { redactor = prepareLiveContentRedactor(options.redaction); }
+    catch { redactor = undefined; }
+    // One request per chunk in order. The first failure abandons the rest of this batch.
+    for (const records of projectLiveContentLogs(batch, new Date(), options.resource, options.policy, redactor)) {
+      await postOtlp('logs', options.endpoint, options.headers, ProtobufLogsSerializer.serializeRequest(records));
     }
+    // Secret access failed. The omission record was delivered, so keep later batches.
+    if (!redactor) reportLiveFailure(failed);
   };
-  const start = (): void => {
-    if (worker || pending.length === 0) return;
-    worker = drain().finally(() => {
-      worker = undefined;
-      start();
-    });
-  };
-  return {
-    policy: options.policy,
-    enqueue(batch) {
-      if (closed || pending.length >= MAX_PENDING_BATCHES) throw new Error('Live content queue unavailable.');
-      pending.push(batch);
-      start();
-    },
-    async shutdown() {
-      closed = true;
-      while (worker) await worker;
-    },
-  };
+  return { policy: options.policy, ...createLiveDeliveryQueue('content', deliver, failed) };
 }

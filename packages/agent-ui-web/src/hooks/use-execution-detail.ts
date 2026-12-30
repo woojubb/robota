@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { nextRequestId } from './request-id.js';
+
 import type { TClientMessage } from '../client/ws-session-client.js';
 import type {
   IBackgroundTaskLogUnreadable,
@@ -25,12 +27,6 @@ export interface IExecutionDetailState {
   showEarlierExecutionDetail: () => void;
   showLiveExecutionDetail: () => void;
   closeExecutionDetail: () => void;
-}
-
-let requestCounter = 0;
-function nextRequestId(): string {
-  requestCounter += 1;
-  return `execdetail_${requestCounter}_${Date.now()}`;
 }
 
 export function useExecutionDetailState(
@@ -62,7 +58,7 @@ export function useExecutionDetailState(
         }
         return;
       }
-      const requestId = nextRequestId();
+      const requestId = nextRequestId('execdetail');
       requestIdRef.current = requestId;
       lastReadAtRef.current = Date.now();
       if (!refresh) setStatus('loading');

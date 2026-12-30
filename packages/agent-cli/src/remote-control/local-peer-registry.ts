@@ -42,17 +42,9 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import {
-  readDarwinStartTime,
-  readProcessStartTime as readCoreProcessStartTime,
-} from '@robota-sdk/agent-core/node';
-
-import { readWindowsProcessStartTime } from '@robota-sdk/agent-local-host';
+import { probeRegisteredPid, readRegisteredProcessStartTime } from '@robota-sdk/agent-local-host';
 
 import type { IWorkspaceClaim } from './local-peer-workspace.js';
-
-/** Re-exported for this product's callers; the implementation is agent-core's. */
-export { readDarwinStartTime };
 
 /** What a session publishes about itself. */
 export interface IPeerEntry {
@@ -90,7 +82,7 @@ export interface IRegistryOptions {
   /** For a test reader that, like macOS `ps`, reports only whole seconds. */
   readonly startTimePrecision?: 'seconds';
   /** Distinguish a missing PID from an inspection failure. */
-  readonly probePid?: (pid: number) => 'present' | 'absent' | 'unknown';
+  readonly probePid?: typeof probeRegisteredPid;
   readonly now?: () => number;
 }
 
@@ -98,31 +90,12 @@ const ENTRY_SUFFIX = '.peer.json';
 const SECOND_MS = 1_000;
 const STATUS_FRESH_MS = 30_000;
 
-function probePid(pid: number): 'present' | 'absent' | 'unknown' {
-  try {
-    process.kill(pid, 0);
-    return 'present';
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH' ? 'absent' : 'unknown';
-  }
-}
-
-/** agent-core's reader, with this product's Windows reader (the one agent-core cannot carry). */
-export function readProcessStartTime(
-  pid: number,
-  platform: string = process.platform,
-  readDarwin: (pid: number) => string | undefined = readDarwinStartTime,
-  readWindows: (pid: number) => string | undefined = readWindowsProcessStartTime,
-): string | undefined {
-  return readCoreProcessStartTime(pid, { platform, readDarwin, readWindows });
-}
-
 function readAnnouncedStartMetadata(
   options: IRegistryOptions,
   pid: number,
   requireStartTime: boolean,
 ): Pick<IPeerEntry, 'startedAt' | 'startTimePrecision' | 'startSecondMs'> {
-  const startedAt = (options.readStartTime ?? readProcessStartTime)(pid) ?? '';
+  const startedAt = (options.readStartTime ?? readRegisteredProcessStartTime)(pid) ?? '';
   // A certification retry must never replace a previously valid birth time with an empty one.
   if (requireStartTime && startedAt === '') {
     throw new Error('The process start time could not be read for peer certification.');
@@ -253,8 +226,8 @@ function judgeLiveness(
  * anything, and surfacing it would invite a caller to act on a shape nobody wrote.
  */
 export function listPeers(options: IRegistryOptions): readonly IDiscoveredPeer[] {
-  const readStartTime = options.readStartTime ?? readProcessStartTime;
-  const probe = options.probePid ?? probePid;
+  const readStartTime = options.readStartTime ?? readRegisteredProcessStartTime;
+  const probe = options.probePid ?? probeRegisteredPid;
   const out: IDiscoveredPeer[] = [];
   for (const file of readdirSync(options.guardedDirectory)) {
     if (!file.endsWith(ENTRY_SUFFIX)) continue;
@@ -315,8 +288,8 @@ export function listReachablePeers(options: IRegistryOptions): readonly IPeerEnt
  * A concurrent reannouncement remains at the original path; if the moved file was the replacement,
  * link it back only when that path is empty, otherwise retain the claim as a discoverable entry. */
 export function pruneDeadPeers(options: IRegistryOptions): number {
-  const readStartTime = options.readStartTime ?? readProcessStartTime;
-  const probe = options.probePid ?? probePid;
+  const readStartTime = options.readStartTime ?? readRegisteredProcessStartTime;
+  const probe = options.probePid ?? probeRegisteredPid;
   let removed = 0;
   for (const file of readdirSync(options.guardedDirectory)) {
     if (!file.endsWith(ENTRY_SUFFIX)) continue;
