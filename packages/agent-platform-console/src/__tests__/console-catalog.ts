@@ -1,0 +1,36 @@
+import type { ISupplyCatalog } from '@robota-sdk/agent-platform/client';
+
+export const catalog: ISupplyCatalog = {
+  id: 'test-usd-v2',
+  quoteEffectiveFrom: '2026-12-29',
+  liveBilling: false,
+  chargeEffectiveFrom: null,
+  currency: 'USD',
+  tax: 'excluded',
+  model: 'sample',
+  freeMonthlyUsdCents: 100,
+  monthlyBaseUsdCents: 0,
+  minimumTopUpUsdCents: 1000,
+  topUpIncrementUsdCents: 100,
+  defaultPaidSpendCapUsdCents: 0,
+  automaticEnrollment: false,
+  automaticOverage: false,
+  automaticRecharge: false,
+  alertsPercent: [70, 90, 100],
+  longContext: { aboveInputTokensIncludingCache: 100000, allTokenRatesMultiplier: 5 },
+  ratesUsdPerMillionTokens: {
+    input: 0.2,
+    output: 1,
+    cacheRead: 0.02,
+    cacheWrite5m: 0.25,
+    cacheWrite1h: 0.4,
+  },
+  ratesUsdPerUnit: {
+    modelCall: 0.0003,
+    paidSearch: 0.01,
+    readPage: 0.001,
+    browserPage: 0.002,
+    scheduledOccurrence: 0.0001,
+    acceptedMessage: 0.001,
+  },
+};

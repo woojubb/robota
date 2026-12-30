@@ -17,6 +17,7 @@
     "@robota-sdk/agent-core": "workspace:^",
     "@robota-sdk/agent-mcp": "workspace:^",
     "@robota-sdk/agent-platform": "workspace:^",
+    "@robota-sdk/agent-platform-console": "workspace:^",
     "@robota-sdk/agent-platform-robota": "workspace:^",
     "@robota-sdk/agent-provider": "workspace:^",
     "@robota-sdk/service-kit": "workspace:^",

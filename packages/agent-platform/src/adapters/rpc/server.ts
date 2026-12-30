@@ -1,7 +1,7 @@
 import type { TReportError } from '../../application/ports.js';
 import { COMMAND_PROTOCOL_VERSION } from '../../contracts/internal.js';
 import { DomainError } from '../../kernel/errors.js';
-import { readJson } from '../../kernel/body.js';
+import { readJson } from '../http/body.js';
 import { secretsEqual } from '../../kernel/ids.js';
 
 import {

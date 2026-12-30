@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryStorage } from '../adapters/storage/memory.js';
 import { Directory } from '../application/directory.js';
 import { Keyring } from '../application/keyring.js';
-import { Webhooks } from '../application/webhooks.js';
+import { Webhooks } from '../adapters/http/webhooks.js';
 import { connectionBinding, webhookBinding } from '../domain/records.js';
 import { createSecretBox, type ISecretBox } from '../kernel/secret-box.js';
 import { OPERATOR, startHarness } from './helpers.js';

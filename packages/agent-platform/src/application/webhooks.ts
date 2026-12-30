@@ -9,11 +9,14 @@ import { addMs, systemClock, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { hmacSign, newApiKeySecret } from '../kernel/ids.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
-import type { IRecordStorage, TDefer, TReportError } from './ports.js';
+import type {
+  IRecordStorage,
+  ISignedWebhook,
+  TDefer,
+  TReportError,
+  TWebhookDelivery,
+} from './ports.js';
 import type { IWebhooks } from './services.js';
-
-/** The header a delivery is signed in: `t=<unix seconds>,v1=<base64url HMAC-SHA-256 of "<t>.<body>">`. */
-export const WEBHOOK_SIGNATURE_HEADER = 'robota-signature';
 
 const RUN_EVENT_TYPES: readonly IRunEvent['type'][] = [
   'run.admitted',
@@ -25,18 +28,12 @@ const RUN_EVENT_TYPES: readonly IRunEvent['type'][] = [
 const BATCH = 50;
 /** Batches one delivery pass may send before it yields to the next project. */
 const MAX_BATCHES = 10;
-const TIMEOUT_MS = 10_000;
 const FIRST_RETRY_MS = 10_000;
 const MAX_RETRY_MS = 3_600_000;
 
-export interface IWebhooksOptions {
+export interface IWebhookServiceOptions {
   /** Opens and seals the signing secrets; without it the deployment cannot keep a webhook. */
   secretBox?: ISecretBox;
-  /**
-   * How deliveries leave the host. A deployment on a network with private addresses passes one that
-   * refuses them; without it the deployment keeps no webhooks.
-   */
-  send?: typeof fetch;
   clock?: TClock;
   defer?: TDefer;
   report?: TReportError;
@@ -48,14 +45,15 @@ export interface IWebhooksOptions {
  * starts when a run changes and again on every sweep, and a failing receiver is retried with growing
  * pauses without losing its place.
  */
-export class Webhooks implements IWebhooks {
+export class WebhookService implements IWebhooks {
   private readonly clock: TClock;
   private readonly inFlight = new Set<string>();
   private readonly again = new Set<string>();
 
   constructor(
     private readonly storage: IRecordStorage,
-    private readonly options: IWebhooksOptions = {},
+    private readonly options: IWebhookServiceOptions,
+    private readonly send?: TWebhookDelivery,
   ) {
     this.clock = options.clock ?? systemClock;
   }
@@ -64,8 +62,8 @@ export class Webhooks implements IWebhooks {
     projectId: string,
     input: { url: string; events?: string[]; rotateSecret?: boolean },
   ): Promise<{ webhook: TWebhookSummary; secret?: string }> {
-    const { secretBox, send } = this.options;
-    if (!secretBox || !send) {
+    const { secretBox } = this.options;
+    if (!secretBox || !this.send) {
       throw new DomainError('invalid_request', 'This deployment does not deliver webhooks');
     }
     const events = input.events ?? [...DEFAULT_WEBHOOK_EVENTS];
@@ -121,7 +119,7 @@ export class Webhooks implements IWebhooks {
 
   /** Starts a delivery pass for one project without waiting for it; for the ledger's run changes. */
   notify(projectId: string): void {
-    if (!this.options.send) return;
+    if (!this.send) return;
     const work = this.deliver(projectId).catch((error: unknown) =>
       this.options.report?.(error, 'webhook'),
     );
@@ -130,7 +128,7 @@ export class Webhooks implements IWebhooks {
 
   /** Delivers to every webhook not pausing after a failure; returns how many events were delivered. */
   async deliverDue(): Promise<number> {
-    if (!this.options.send) return 0;
+    if (!this.send) return 0;
     const now = this.clock().toISOString();
     const webhooks = await this.storage.transaction((tx) => tx.listWebhooks());
     let delivered = 0;
@@ -168,8 +166,8 @@ export class Webhooks implements IWebhooks {
 
   /** One signed post; undefined when there was nothing to send or it failed. */
   private async deliverBatch(projectId: string): Promise<number | undefined> {
-    const { secretBox, send } = this.options;
-    if (!secretBox || !send) return undefined;
+    const { secretBox } = this.options;
+    if (!secretBox || !this.send) return undefined;
     const now = this.clock();
     const found = await this.storage.transaction(async (tx) => {
       const webhook = await tx.getWebhook(projectId);
@@ -191,30 +189,20 @@ export class Webhooks implements IWebhooks {
     const wanted = events.filter((event) => webhook.events.includes(event.type));
     let error: string | undefined;
     if (wanted.length > 0) {
-      let signed: { body: string; signature: string } | undefined;
+      let signed: ISignedWebhook | undefined;
       try {
         const opened = await secretBox.open(webhook.sealedSecret, webhookBinding(projectId));
         const body = JSON.stringify({ projectId, events: wanted });
-        const t = Math.floor(now.getTime() / 1000);
-        signed = { body, signature: `t=${t},v1=${await hmacSign(opened.secret!, `${t}.${body}`)}` };
+        const timestamp = Math.floor(now.getTime() / 1000);
+        const signature = await hmacSign(opened.secret!, `${timestamp}.${body}`);
+        signed = { url: webhook.url, body, timestamp, signature };
       } catch {
         // A secret that no longer opens (its key retired) pauses like a failing receiver.
         error = 'The signing secret could not be opened';
       }
       if (signed) {
         try {
-          const response = await send(webhook.url, {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              [WEBHOOK_SIGNATURE_HEADER]: signed.signature,
-            },
-            body: signed.body,
-            redirect: 'manual',
-            signal: AbortSignal.timeout(TIMEOUT_MS),
-          });
-          await response.body?.cancel().catch(() => undefined);
-          if (response.status < 200 || response.status >= 300) error = `HTTP ${response.status}`;
+          error = await this.send(signed);
         } catch {
           error = 'The receiver could not be reached';
         }

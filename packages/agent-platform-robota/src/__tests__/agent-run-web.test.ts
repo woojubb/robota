@@ -23,6 +23,7 @@ import type { IHostedTools } from '../mcp-tools.js';
 import type { IWebAccess } from '../web-access.js';
 
 const signal = new AbortController().signal;
+const limits = { searches: 1, pages: 2 };
 const usage: IUsage = { units: 10, detail: { promptTokens: 10 }, status: 'reported' };
 const mine = { name: 'mine', description: 'Mine', parameters: { type: 'object' } };
 const FOUND = 'https://shop.example.com/mug';
@@ -174,7 +175,7 @@ describe('project web consent', () => {
     models: ['a'],
     defaultModel: 'a',
     web: 'operator-projects' as const,
-    projectWeb: true,
+    projectWeb: limits,
     browserConfigured: true,
   };
   const capability = createAgentRunCapability(options);
@@ -203,7 +204,7 @@ describe('project web consent', () => {
     expect(() => kind.normalize({ webBrowser: true }, undefined)).toThrow(/readPage/);
     expect(() => kind.normalize({ projectWebConsent: 'true' }, undefined)).toThrow();
     const inactive = kind.normalize({ webSearch: true }, undefined).config;
-    expect(permitsProjectWeb(inactive, { searches: 1, pages: 0 })).toBe(false);
+    expect(permitsProjectWeb(inactive, { searches: 1, pages: 0 }, limits)).toBe(false);
     expect(
       createAgentProfileKind()
         .describe()
@@ -293,9 +294,13 @@ describe('project web consent', () => {
         expect.objectContaining({ code: 'invalid_request' }),
       );
     }
-    const off = createAgentRunCapability({ ...options, projectWeb: false });
+    const off = createAgentRunCapability({ ...options, projectWeb: undefined });
     expect(() => off.normalize({ input, web: {} }, member)).toThrow(forbidden);
-    const noPort = createAgentRunCapability({ models: ['a'], defaultModel: 'a', projectWeb: true });
+    const noPort = createAgentRunCapability({
+      models: ['a'],
+      defaultModel: 'a',
+      projectWeb: limits,
+    });
     expect(() => noPort.normalize({ input, web: {} }, member)).toThrow(
       expect.objectContaining({ code: 'forbidden', detail: { reason: 'deployment_disabled' } }),
     );
@@ -310,12 +315,72 @@ describe('project web consent', () => {
     }
   });
 
+  it('uses host ceilings for discovery and normalization without widening operator limits', () => {
+    const policy = { searches: 4, pages: 1 };
+    const host = createAgentRunCapability({ ...options, projectWeb: policy });
+    const profileKind = createAgentProfileKind({ ...options, projectWeb: policy });
+    policy.pages = 5;
+    expect(host.describeAccess?.(member, true)).toMatchObject({
+      web: {
+        search: { allowed: true, defaultPerRun: 4, maxPerRun: 4 },
+        readPage: { allowed: true, defaultPerRun: 1, maxPerRun: 1 },
+      },
+    });
+    expect(host.normalize({ input, web: {} }, member)).toMatchObject({
+      projectWeb: { profile: 'research', searches: 4, pages: 1 },
+    });
+    expect(host.normalize({ input, agentProfile: 'research' }, member)).toMatchObject({
+      projectWeb: { profile: 'research', searches: 4, pages: 1, browser: true },
+    });
+    expect(() => host.normalize({ input, web: { pages: 2 } }, member)).toThrow(/pages=1/);
+    expect(profileKind.describe().fields.find((f) => f.key === 'webBrowser')?.help).toContain(
+      '1-page',
+    );
+    const operator = { projectId: 'operator', connections: [] };
+    expect(host.describeAccess?.(operator, true)).toEqual(
+      capability.describeAccess?.(operator, true),
+    );
+  });
+
+  it('does not offer page or browser tools on a search-only host even with a saved grant', () => {
+    const config = { ...options, projectWeb: { searches: 2, pages: 0 } };
+    const host = createAgentRunCapability(config);
+    expect(host.describeAccess?.(member, true)).toMatchObject({
+      web: {
+        search: { allowed: true, maxPerRun: 2 },
+        readPage: { allowed: false, maxPerRun: 0 },
+        browser: { allowed: false },
+      },
+    });
+    const fields = createAgentProfileKind(config).describe().fields;
+    expect(fields.find((f) => f.key === 'readPage')?.operatorOnly).toBe(true);
+    expect(fields.find((f) => f.key === 'webBrowser')).toBeUndefined();
+    expect(() => host.normalize({ input, web: { browser: true } }, member)).toThrow(forbidden);
+    expect(host.normalize({ input, web: {} }, member)).toMatchObject({
+      projectWeb: { profile: 'research', searches: 2, pages: 0 },
+    });
+  });
+
+  it.each([
+    { searches: 9, pages: 1 },
+    { searches: 1, pages: 6 },
+    { searches: 1.5, pages: 1 },
+    { searches: 1, pages: -1 },
+    { searches: 0, pages: 0 },
+    { searches: 1, pages: 1, browser: true },
+  ])('rejects invalid host limits %j before offering or executing tools', (projectWeb) => {
+    expect(() => createAgentRunCapability({ ...options, projectWeb })).toThrow();
+    expect(() => createAgentProfileKind({ projectWeb })).toThrow();
+    expect(() => new RobotaAgentRun({ projectWeb })).toThrow();
+    expect(() => fixtureAgentRun(0, projectWeb)).toThrow();
+  });
+
   it('rechecks a saved grant strictly before external work', () => {
     const requested = { searches: 1, pages: 2, browser: true };
-    expect(permitsProjectWeb(grant, requested)).toBe(true);
+    expect(permitsProjectWeb(grant, requested, limits)).toBe(true);
     for (const key of Object.keys(grant)) {
-      expect(permitsProjectWeb({ ...grant, [key]: false }, requested)).toBe(false);
-      expect(permitsProjectWeb({ ...grant, [key]: 'true' }, requested)).toBe(false);
+      expect(permitsProjectWeb({ ...grant, [key]: false }, requested, limits)).toBe(false);
+      expect(permitsProjectWeb({ ...grant, [key]: 'true' }, requested, limits)).toBe(false);
     }
     for (const change of [
       { searches: 2 },
@@ -324,8 +389,8 @@ describe('project web consent', () => {
       { searches: 0.5 },
       { pages: 0 },
     ])
-      expect(permitsProjectWeb(grant, { ...requested, ...change })).toBe(false);
-    expect(permitsProjectWeb({ ...grant, unexpected: true }, requested)).toBe(false);
+      expect(permitsProjectWeb(grant, { ...requested, ...change }, limits)).toBe(false);
+    expect(permitsProjectWeb({ ...grant, unexpected: true }, requested, limits)).toBe(false);
   });
 });
 
@@ -878,7 +943,7 @@ describe('web on the Robota executor', () => {
 });
 
 describe('web and history on a host with the stand-in agent', () => {
-  async function setup(projectWeb = false) {
+  async function setup(projectWeb?: typeof limits) {
     const host = createStandaloneHost({
       capabilities: [fixtureAgentRun(0, projectWeb)],
       connectionKinds: [createAgentProfileKind({ projectWeb })],
@@ -921,7 +986,7 @@ describe('web and history on a host with the stand-in agent', () => {
     );
 
   it('uses the saved member grant through the real ledger and returns only observed sources', async () => {
-    const { host, owned, run } = await setup(true);
+    const { host, owned, run } = await setup(limits);
     await host.directory.putConnection(owned.id, 'research', {
       kind: 'agent-profile',
       config: { webSearch: true, readPage: true, projectWebConsent: true },
@@ -1911,8 +1976,7 @@ describe('supply evidence for web operations', () => {
       signal,
       undefined,
       access,
-      undefined,
-      supply,
+      { supply },
     );
     expect(noted[1].detail.nextPaidSearch).toBe(1);
     expect(usage.detail).toMatchObject({ webLookupSearches: 1 });
@@ -1932,8 +1996,7 @@ describe('supply evidence for web operations', () => {
       signal,
       undefined,
       access,
-      undefined,
-      supply,
+      { supply },
     );
     expect(usage.detail).toMatchObject({
       webLookupSearches: 1,
@@ -1963,8 +2026,7 @@ describe('supply evidence for web operations', () => {
       signal,
       undefined,
       access,
-      undefined,
-      supply,
+      { supply },
     );
     expect(
       noted.slice(1, 4).map(({ detail }) => [detail.nextReadPage, detail.nextBrowserPage]),

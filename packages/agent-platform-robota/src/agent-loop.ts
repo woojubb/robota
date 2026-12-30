@@ -28,6 +28,7 @@ import { argumentsJudge, type TJudged } from './tool-arguments.js';
 import { offeredParameters } from './tool-parameters.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
 import type { IWebAccess, IWebSource, IWebUse, IWeatherAccess } from './web-access.js';
+import type { IProjectWebLimits } from './agent-profile.js';
 import { checkProjectWeb } from './project-web-execution.js';
 import { createWebTools, type IWebTools, type TWebUnit } from './web-tools.js';
 import {
@@ -144,8 +145,7 @@ export async function runAgentSegment(
   signal: AbortSignal,
   hosted?: IHostedTools,
   webAccess?: IWebAccess,
-  weather?: IWeatherAccess,
-  supply?: IModelSupplyPolicy,
+  services: IWeatherAccess & { projectWeb?: IProjectWebLimits; supply?: IModelSupplyPolicy } = {},
 ): Promise<TExecutionOutcome<IAgentRunResult>> {
   // The platform supplies previousRunId as state, outside the normalized request.
   if (request.visualInput && (context.state !== undefined || context.answer !== undefined))
@@ -154,6 +154,7 @@ export async function runAgentSegment(
     });
   const saved = context.state as IAgentRunState | undefined;
   const messages: TLoopMessage[] = [...(saved?.messages ?? [])];
+  const { projectWeb, supply, ...weather } = services;
   const receipts = supply && {
     run: context.run,
     digests: new Map(context.answer !== undefined ? saved?.modelReceipts : undefined),
@@ -161,11 +162,12 @@ export async function runAgentSegment(
   /** What the calls stated, and an estimate where one stated nothing: both count. */
   let usage: IUsage | undefined;
   const grant = request.projectWeb;
-  if (grant && (!webAccess || (grant.browser && !webAccess.browser)))
+  if (grant && (!projectWeb || !webAccess || (grant.browser && !webAccess.browser)))
     throw new ExecutionError('unavailable', 'The selected web tools are unavailable', {
       reason: 'agent.run/web-unsupported',
     });
-  const checkGrant = grant ? () => checkProjectWeb(grant, context, signal) : undefined;
+  const checkGrant =
+    grant && projectWeb ? () => checkProjectWeb(grant, projectWeb, context, signal) : undefined;
   const lookup = grant ?? request.web;
   const web =
     (lookup && webAccess) || request.builtins?.weather || request.builtins?.dailyFortune

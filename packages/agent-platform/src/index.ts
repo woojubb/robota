@@ -20,7 +20,6 @@ export {
   parseIssueKey,
   parseLimits,
   parseRetireRun,
-  readRetireRun,
   parseSubmitRun,
 } from './contracts/schemas.js';
 export { DomainError, type IErrorDetail } from './kernel/errors.js';
@@ -61,7 +60,7 @@ export {
   memberRunCap,
   projectLimitsPolicy,
 } from './application/admission.js';
-export { KeyAuthenticator, createRouteAuthorizer, isAdmin } from './application/authenticator.js';
+export { createRouteAuthorizer, isAdmin } from './application/authorization.js';
 export { Accounts, isWellFormedEmail, normalizeEmail } from './application/accounts.js';
 export {
   AccountMail,
@@ -91,8 +90,6 @@ export {
   type IAdmissionPolicy,
   type IReservedCapacity,
   type TReservation,
-  type IAuthenticator,
-  type ISessions,
   type IAuthorizer,
   type IMail,
   type IMailer,
@@ -138,7 +135,7 @@ export {
   Webhooks,
   WEBHOOK_SIGNATURE_HEADER,
   type IWebhooksOptions,
-} from './application/webhooks.js';
+} from './adapters/http/webhooks.js';
 
 export { HttpDispatcher } from './adapters/dispatch/http.js';
 export { InProcessDispatcher } from './adapters/dispatch/in-process.js';
@@ -155,15 +152,20 @@ export {
 export { MAX_COMMAND_BYTES, createCommandHandler } from './adapters/rpc/server.js';
 export { MemoryStorage } from './adapters/storage/memory.js';
 export { SqliteStorage, type ISqlExecutor, type TSqlValue } from './adapters/storage/sqlite.js';
-export { staticAssets, type TAssets, type TConsoleFiles } from './adapters/transport/assets.js';
+export { staticAssets, type TAssets, type TStaticFiles } from './adapters/transport/assets.js';
+export {
+  KeyAuthenticator,
+  type IAuthenticator,
+  type ISessions,
+} from './adapters/transport/authenticator.js';
 export {
   createExecutorEndpoint,
   type IExecutorEndpoint,
   type IExecutorEndpointOptions,
 } from './adapters/transport/executor-endpoint.js';
+export { readRetireRun } from './adapters/transport/retirement.js';
 export { createGateway, type IGatewayDeps } from './adapters/transport/gateway.js';
 
-export { consoleAssets } from './hosts/console.js';
 export { createExecutorHost, type IExecutorHostOptions } from './hosts/executor.js';
 export { assembleGateway, type IGatewayHost, type IGatewayOptions } from './hosts/gateway.js';
 export {

@@ -12,6 +12,7 @@
   // Bundle the workspace packages from source, as the rest of the repository consumes them.
   "alias": {
     "@robota-sdk/agent-platform": "../../packages/agent-platform/src/index.ts",
+    "@robota-sdk/agent-platform-console": "../../packages/agent-platform-console/src/index.ts",
     "@robota-sdk/agent-platform/cloudflare": "../../packages/agent-platform/src/cloudflare/index.ts",
     "@robota-sdk/agent-platform-robota/capability": "../../packages/agent-platform-robota/src/capability.ts",
   },

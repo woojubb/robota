@@ -134,6 +134,29 @@ it("tells a member's project of its account's day, by the limits of its variable
 });
 
 const API = 'https://api.example';
+
+it('publishes the same hosted discovery through both roles and serves the UI only to browsers', async () => {
+  const { fetch } = startWorker();
+  for (const path of ['/', '/console/app.js', '/console/style.css']) {
+    expect((await fetch(API + path)).status).toBe(404);
+    expect((await fetch(SITE + path)).status).toBe(200);
+  }
+  const discovery = async (origin: string) =>
+    (await fetch(origin + '/v1/capabilities')).json() as Promise<ICapabilitiesView>;
+  const view = await discovery(API);
+  expect(await discovery(SITE)).toEqual(view);
+  const run = view.capabilities.find((entry) => entry.id === 'agent.run@1');
+  expect(run?.detail).toMatchObject({
+    required: ['input'],
+    landing: expect.any(Object),
+    guide: {
+      steps: expect.arrayContaining([
+        expect.objectContaining({ title: 'Decide and resume each call' }),
+      ]),
+    },
+  });
+});
+
 const operator = { authorization: `Bearer ${OPERATOR}`, 'content-type': 'application/json' };
 
 async function createProject(

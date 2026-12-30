@@ -1,0 +1,53 @@
+{
+  "name": "@robota-sdk/agent-platform-console",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Optional embedded browser console for a capability host",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "console": "node scripts/build-console.mjs",
+    "build": "rimraf dist && tsdown",
+    "test": "vitest run",
+    "typecheck": "tsgo --noEmit",
+    "lint": "eslint src/ --ext .ts",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "@robota-sdk/agent-platform": "workspace:^"
+  },
+  "devDependencies": {
+    "@robota-sdk/product-design": "workspace:*",
+    "@types/node": "^22.0.0",
+    "esbuild": "0.28.2",
+    "rimraf": "^6.1.4",
+    "tsdown": "^0.22.14",
+    "vitest": "^4.1.12"
+  },
+  "license": "AGPL-3.0-only OR LicenseRef-Commercial",
+  "volta": {
+    "extends": "../../package.json"
+  }
+}
