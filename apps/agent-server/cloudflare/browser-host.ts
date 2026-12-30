@@ -36,7 +36,8 @@ export function testRenderer(env: ITestBrowser, send: typeof fetch = fetch) {
         headers: { authorization: 'Bearer ' + host.token, 'content-type': 'application/json' },
         body: checked.body,
         signal: checked.signal,
-      });
+        duplex: 'half',
+      } as RequestInit);
       if (response.status === 200 && response.headers.get('content-type')?.split(';')[0] === 'application/json')
         return response;
       await response.body?.cancel();

@@ -48,7 +48,8 @@ it('forwards only the checked document and a distinct relay credential with redi
       authorization: 'Bearer ' + env.TEST_BROWSER_TOKEN,
       'content-type': 'application/json',
     });
-    expect(await new Response(init?.body).json()).toEqual({ html: 'checked' });
+    const wire = new Request(target, init);
+    expect(await wire.json()).toEqual({ html: 'checked' });
     return Response.json({ page: 1 }, { headers: { 'set-cookie': 'hidden' } });
   });
   const result = await toBrowser(send(), ['executor'], managed, relay);
