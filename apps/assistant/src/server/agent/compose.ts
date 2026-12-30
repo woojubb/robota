@@ -198,7 +198,9 @@ export function createCompose(
     const companionServices = own ? [] : ports.companions.forRun().filter(({ alias }) => selected.has(alias));
     const personal = own ? [] : ports.connections.personal().filter(({ name }) => selected.has(name));
     const external = !own && selected.size > 0;
-    const browserVision = !own && !external && searches > 0 && asksForBrowserVision(input);
+    const test = profile.browserHost === 'test';
+    const browser = !own && !external && searches > 0 && (!test || profile.testBrowserAllowed);
+    const browserVision = browser && asksForBrowserVision(input);
     const unavailable = [...selected].filter((name) =>
       !mcpServers.some((server) => server.name === name) &&
       !personal.some((service) => service.name === name) &&
@@ -229,6 +231,7 @@ export function createCompose(
         ...(at !== undefined && core.now() - at > AT_ONCE_MS ? { writtenAt: at } : {}),
         refs,
         web: searches > 0,
+        browser,
         browserVision,
         ...daily,
         external,
@@ -254,7 +257,8 @@ export function createCompose(
               searches,
               pages: PAGES,
               withhold: withhold(),
-              ...(!external && !own ? { browser: true } : {}),
+              ...(browser ? { browser: true } : {}),
+              ...(browser && test ? { browserHost: 'test' as const } : {}),
               ...(browserVision ? { browserVision: true, compareClick: true } : {}),
             },
           }

@@ -1,5 +1,6 @@
 /** The outside world of a person's object, built from the Worker's configuration. */
-import { PlatformClient } from '@robota-sdk/agent-platform/client';
+import { PlatformClient, type ISubmitRunBody } from '@robota-sdk/agent-platform/client';
+import { AGENT_RUN, type IAgentRunRequest } from '@robota-sdk/agent-platform-robota/contract';
 import { addressDigest, createPushSender, normalizeEmail } from '@robota-sdk/service-kit';
 
 import { stopToken } from '../api/stop-tokens';
@@ -87,7 +88,31 @@ export function createHost(
     subject: env.PUBLIC_URL,
   });
   const browser = remoteBrowser(env.PRIVATE_BROWSER);
-  const platform = new PlatformClient({ baseUrl: env.PLATFORM_URL, token: env.PLATFORM_KEY });
+  const platform = new PlatformClient({
+    baseUrl: env.PLATFORM_URL,
+    token: env.PLATFORM_KEY,
+    fetch(input, init) {
+      // Only the server-composed submission can carry the grant. Never store it in the run.
+      const access = env.TEST_BROWSER_ACCESS;
+      if (access && init?.method === 'PUT' && typeof init.body === 'string') {
+        const body = JSON.parse(init.body) as ISubmitRunBody;
+        const request = body.request as IAgentRunRequest | undefined;
+        if (body.capability === AGENT_RUN && request?.web?.browserHost === 'test') {
+          const url = new URL(String(input));
+          if (
+            !body.endUserId || body.endUserId !== owner()?.endUser ||
+            !/^[A-Za-z0-9_-]{43}$/u.test(access) ||
+            url.protocol !== 'https:' || url.origin !== new URL(env.PLATFORM_URL).origin ||
+            !/^\/v1\/runs\/[^/]+$/u.test(url.pathname)
+          ) throw new Error('Test browser unavailable');
+          const headers = new Headers(init.headers);
+          headers.set('x-robota-browser-access', access);
+          return fetch(input, { ...init, redirect: 'error', headers });
+        }
+      }
+      return fetch(input, init);
+    },
+  });
   return {
     ...(browser ? { remoteBrowser: browser } : {}),
     async sessionCurrent(session) {
@@ -99,6 +124,14 @@ export function createHost(
     },
     person: () => owner()?.person ?? '',
     endUser: () => owner()?.endUser ?? '',
+    testBrowserAllowed(email) {
+      const user = owner()?.endUser;
+      if (!user?.trim() || !/^[A-Za-z0-9_-]{43}$/u.test(env.TEST_BROWSER_ACCESS ?? '')) return false;
+      return env.TEST_BROWSER_USERS?.split(',').some((entry) => {
+        const id = entry.trim();
+        return id === 'delivery-check' ? email === CHECK_ADDRESS : id === user;
+      }) ?? false;
+    },
     platform,
     resources: {
       newId: () => crypto.randomUUID(),

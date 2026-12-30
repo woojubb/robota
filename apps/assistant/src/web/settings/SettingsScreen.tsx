@@ -9,6 +9,7 @@ import { BrowserHandoff } from '../connections/BrowserHandoff';
 import { words } from '../messages/settings';
 import { PushRow } from '../push';
 import { Download, Leave, SignOut } from './Account';
+import { BrowserHost } from './BrowserHost';
 import { Language, Zone } from './Place';
 import { CallMe, Speech } from './Speech';
 import { Briefing, MissedByMail, QuietHours } from './SpeakingFirst';
@@ -32,6 +33,9 @@ export function SettingsScreen() {
       <Group title={t.place.title}>
         <Language />
         <Zone />
+      </Group>
+      <Group title={t.browser.title}>
+        <BrowserHost />
       </Group>
       <ConnectionsSetting />
       <CompanionsSetting />

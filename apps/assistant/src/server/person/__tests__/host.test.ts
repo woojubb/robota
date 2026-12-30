@@ -280,3 +280,32 @@ describe('when the object acts next', () => {
     expect(await alarmed(false).set(9_000_000)).toEqual([9_000_000]);
   });
 });
+
+describe('transport for an authorized test renderer', () => {
+  it('adds the grant only to the matching new run without storing it in the body', async () => {
+    const key = 't'.repeat(43);
+    const { env } = setting();
+    const send = vi.fn(async (_input: unknown, _init?: RequestInit) => Response.json({}));
+    vi.stubGlobal('fetch', send);
+    const host = createHost(
+      { ...env, TEST_BROWSER_ACCESS: key, TEST_BROWSER_USERS: owner.endUser },
+      () => owner,
+      () => undefined,
+    );
+    const put = (endUserId: string, test = false) =>
+      host.platform.putRun('browser-test', {
+        capability: 'agent.run@1',
+        endUserId,
+        request: { input: 'View', web: { browser: true, ...(test ? { browserHost: 'test' } : {}) } },
+      });
+    await put(owner.endUser);
+    await put(owner.endUser, true);
+    await host.platform.getRun('browser-test');
+    await expect(put('someone-else', true)).rejects.toThrow();
+    expect(send.mock.calls.map(([, init]) => {
+      expect(String(init?.body)).not.toContain(key);
+      return new Headers(init?.headers).get('x-robota-browser-access');
+    })).toEqual([null, key, null]);
+    expect(send.mock.calls[1]?.[1]?.redirect).toBe('error');
+  });
+});

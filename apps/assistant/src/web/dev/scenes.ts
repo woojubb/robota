@@ -31,6 +31,8 @@ export function bare(locale: TLocale): IWorld {
       briefing: { on: true, at: '08:00' },
       quiet: { on: true, from: '23:00', to: '08:00' },
       mailReminders: true,
+      browserHost: 'managed',
+      testBrowserAllowed: true,
       devices: 0,
     },
     messagesLeft: 100,

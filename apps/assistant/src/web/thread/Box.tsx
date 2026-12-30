@@ -51,12 +51,15 @@ interface IBoxProps {
 
 export function Box({ starting, box, onSent, onPage }: IBoxProps) {
   const t = useWords(words).box;
-  const { say, kept } = useDesk();
+  const { say, kept, profile } = useDesk();
   const [text, setText] = useState(() => kept.read().draft);
   const id = useId();
   const destination = writtenDestination(text);
-  const notice = useWords(words).browser.vision;
-  const visual = asksForBrowserVision(text);
+  const browser = useWords(words).browser;
+  const paused = profile.browserHost === 'test' && !profile.testBrowserAllowed;
+  const renderer = paused ? browser.paused :
+    profile.testBrowserAllowed ? browser[profile.browserHost] : undefined;
+  const visual = !paused && asksForBrowserVision(text);
   const room = useRoom(codePoints(text.trim()));
   const write = (next: string) => {
     setText(next);
@@ -100,7 +103,11 @@ export function Box({ starting, box, onSent, onPage }: IBoxProps) {
           {...composer.field}
           aria-label={t.label}
           aria-describedby={
-            [...(room.text ? [id] : []), ...(visual ? [id + '-vision'] : [])].join(' ') || undefined
+            [
+              ...(room.text ? [id] : []),
+              ...(renderer ? [id + '-renderer'] : []),
+              ...(visual ? [id + '-vision'] : []),
+            ].join(' ') || undefined
           }
           placeholder={t.placeholder}
           autoComplete="off"
@@ -121,9 +128,10 @@ export function Box({ starting, box, onSent, onPage }: IBoxProps) {
           isDisabled={!composer.canSend}
         />
       </div>
+      {renderer ? <p className="room" id={id + '-renderer'}>{renderer}</p> : null}
       {visual ? (
         <p className="room" id={id + '-vision'}>
-          {notice}
+          {browser.vision}
         </p>
       ) : null}
       {destination ? <ContinueInBrowser url={destination} draft /> : null}

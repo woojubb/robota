@@ -136,6 +136,8 @@ export interface IAgentRunWeb {
   pages?: number;
   /** Explicitly permit read-only browser views, sharing the page limit. Off by default. */
   browser?: boolean;
+  /** Pin public page rendering to an explicitly enabled test host for this run. */
+  browserHost?: 'test';
   /** Let the model inspect public screenshots and select visible controls in this run only. */
   browserVision?: boolean;
   /** Compare the public source and result once immediately after a successful visual click. */

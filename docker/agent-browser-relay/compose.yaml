@@ -1,0 +1,84 @@
+# This stack is for a single Linux host. Only the tunnel client has an outbound network.
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+
+services:
+  renderer:
+    <<: *hardened
+    build: ../agent-browser
+    network_mode: none
+    environment:
+      ROBOTA_RENDERER_UNIX: '1'
+    volumes:
+      - type: volume
+        source: socket
+        target: /run/renderer
+        volume:
+          nocopy: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777,nosuid,nodev
+    cpus: 1
+    mem_limit: 3g
+    pids_limit: 256
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "require('node:net').connect('/run/renderer/http.sock').on('connect', () => process.exit(0))",
+        ]
+      interval: 30s
+      timeout: 3s
+      start_interval: 1s
+      start_period: 10s
+  relay:
+    <<: *hardened
+    build: .
+    networks: [link]
+    volumes:
+      - type: volume
+        source: socket
+        target: /run/renderer
+        read_only: true
+        volume:
+          nocopy: true
+    secrets: [relay-token]
+    mem_limit: 192m
+    pids_limit: 32
+    depends_on:
+      renderer:
+        condition: service_healthy
+  tunnel:
+    <<: *hardened
+    image: cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39
+    command: ['tunnel', '--config', '/run/secrets/tunnel.yml', 'run']
+    networks: [link, outbound]
+    secrets: [tunnel.yml, tunnel.json]
+    depends_on: [relay]
+    mem_limit: 256m
+    pids_limit: 128
+
+networks:
+  link:
+    internal: true
+  outbound: {}
+
+volumes:
+  socket:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: 'size=1m,mode=0700,uid=1000,gid=1000,nodev,nosuid,noexec'
+
+secrets:
+  relay-token:
+    file: ${DESK_BROWSER_SECRETS:?Set the host secret directory}/relay-token
+  tunnel.yml:
+    file: ${DESK_BROWSER_SECRETS:?Set the host secret directory}/tunnel.yml
+  tunnel.json:
+    file: ${DESK_BROWSER_SECRETS:?Set the host secret directory}/tunnel.json

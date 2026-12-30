@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
@@ -88,5 +89,14 @@ export function createRenderer(now = Date.now) {
   ).once('close', () => void sessions.close().catch(() => {}));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  createRenderer().listen(8080, '0.0.0.0');
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const server = createRenderer();
+  if (process.env.ROBOTA_RENDERER_UNIX === '1') {
+    // Only this single renderer owns the socket. A killed process can leave its inode behind.
+    const socket = '/run/renderer/http.sock';
+    rmSync(socket, { force: true });
+    server.listen(socket);
+  } else {
+    server.listen(8080, '0.0.0.0');
+  }
+}
