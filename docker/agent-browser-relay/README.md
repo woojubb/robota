@@ -81,3 +81,37 @@ affected service so the mount and process both see the new value. Repeat the
 checks before restoring access. To stop the stack, use
 `docker compose -p desk-render-test down`. Remove the dedicated route and revoke
 its credentials when retiring it permanently.
+
+## Use a private HTTP service
+
+An alternative to routing a public hostname to the tunnel is to register a private
+HTTP service for host `relay`, port 8080, using the same dedicated tunnel. Use
+`warp-routing.enabled: true` in the tunnel configuration with only the final
+`http_status:404` ingress rule. This avoids publishing the origin in DNS.
+Bind **only** that service as `RELAY` to [the optional entry](entry.mjs).
+It accepts one path and verifies the digest before contacting the private service.
+The relay independently verifies the credential. Use a unique credential per installation.
+
+Deploy the entry with an operator-local configuration. Set `RELAY_DIGEST` to the
+lowercase hexadecimal SHA-256 of the exact bytes of `Bearer ` followed by the
+43-character relay token, without a newline. Disable preview URLs, request logging
+and tracing. Use a separate HTTPS origin. No request may supply a destination.
+
+## Connect a test account
+
+1. Install the updated platform, including the executor, before enabling Desk.
+   Set the platform's `TEST_BROWSER_ORIGIN` to the canonical HTTPS origin without
+   a trailing slash. Set `TEST_BROWSER_TOKEN` to the relay token on the platform only.
+2. Generate a **different** random 32-byte unpadded base64url value for
+   `TEST_BROWSER_ACCESS` and provision it on the platform and Desk as server secrets.
+   The application presents it only when submitting a test run. The hosted gateway
+   checks it before admission and removes it from the request. It never goes to Linux.
+3. Use `TEST_BROWSER_USERS=delivery-check` on Desk for the reserved test account.
+   Verify a managed task and a test task. Do not enable ordinary accounts by default.
+   See [Desk settings](../../apps/assistant/docs/README.md) for selection and withdrawal.
+4. To disable new selections, remove the Desk allowlist first. Let admitted tasks
+   finish or cancel them. Remove the application grants, relay configuration, entry
+   and service when retiring the installation. In-flight requests cannot be recalled.
+   A test run intentionally has no managed browser bit in storage so older executors
+   cannot dispatch its pages to the commercial renderer. Keep the current Desk
+   schema when rolling back routing. Older binaries cannot read a newer profile.

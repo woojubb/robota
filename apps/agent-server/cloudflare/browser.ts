@@ -4,11 +4,13 @@ export const BROWSER_HOST = 'browser-render.internal';
 export async function toBrowser(
   request: Request,
   tokens: readonly string[],
-  render?: (request: Request) => Promise<Response>,
+  managed?: (request: Request) => Promise<Response>,
+  test?: (request: Request) => Promise<Response>,
 ): Promise<Response> {
+  const render = request.url === `http://${BROWSER_HOST}/test/render` ? test
+    : request.url === `http://${BROWSER_HOST}/render` ? managed : undefined;
   if (
     !render ||
-    request.url !== `http://${BROWSER_HOST}/render` ||
     request.method !== 'POST' ||
     request.headers.get('content-type') !== 'application/json' ||
     !tokens.some((token) => token && request.headers.get('authorization') === `Bearer ${token}`)
