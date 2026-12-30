@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { collectHistory, websiteHistory } from '../../scripts/roadmap-history.mjs';
+import en from '../messages/en.json';
+import ko from '../messages/ko.json';
 
 const browser = 'apps/assistant/src/server/turns/browser.ts';
 const browserTest = 'apps/assistant/src/server/turns/__tests__/browser.test.ts';
@@ -66,15 +68,15 @@ it('counts a merged branch once and retains separate code and test evidence at t
     'unrelated/private.ts',
   );
 
-  expect(collectHistory(directory, merged.sha)?.topics['now.apps']).toEqual({
+  expect(collectHistory(directory, merged.sha)?.topics['browser-handoff']).toEqual({
     positions: [0],
     code: merged,
     tests: merged,
   });
   const snapshot = collectHistory(directory, sha);
   expect(snapshot).toMatchObject({ sha, date: '2025-01-06', total: 3 });
-  expect(snapshot?.topics['now.apps']).toEqual({ positions: [1, 0], code: merged, tests });
-  expect(snapshot?.topics['now.development']).toEqual({ positions: [] });
+  expect(snapshot?.topics['browser-handoff']).toEqual({ positions: [1, 0], code: merged, tests });
+  expect(snapshot?.topics['resume']).toEqual({ positions: [] });
   expect(JSON.stringify(snapshot)).not.toMatch(/private|browser\.ts|session-resume/iu);
 });
 
@@ -84,7 +86,7 @@ it('distinguishes unavailable history from a quiet topic', () => {
   expect(collectHistory(directory, root)).toBeNull();
   expect(collectHistory(directory, 'f'.repeat(40))).toBeNull();
   const sha = commit(2, browserTest);
-  expect(collectHistory(directory, sha)?.topics['now.apps']).toEqual({
+  expect(collectHistory(directory, sha)?.topics['browser-handoff']).toEqual({
     positions: [0],
     tests: { sha, date: '2025-01-02' },
   });
@@ -123,6 +125,80 @@ it('counts only the last sixty first-parent steps, including the oldest visible 
       CF_PAGES_COMMIT_SHA: 'HEAD',
     }),
   ).toBeNull();
-  expect(snapshot?.topics['now.development']).toEqual({ positions: [] });
-  expect(snapshot?.topics['next.apps']).toEqual({ positions: [0], code: { sha, date: '2025-01-03' } });
+  expect(snapshot?.topics['resume']).toEqual({ positions: [] });
+  expect(snapshot?.topics['guided-research']).toEqual({ positions: [0], code: { sha, date: '2025-01-03' } });
+});
+
+it('keeps the public renderer choice separate from live handoff and unrelated Docker changes', () => {
+  const { directory, commit } = repository();
+  commit(1, 'README.md');
+  commit(2, 'docker/agent-browser-relay/relay.mjs');
+  commit(3, 'docker/agent-browser/server.mjs');
+  commit(4, 'apps/agent-server/cloudflare/browser-host.ts');
+  const code = commit(5, 'apps/assistant/src/web/settings/BrowserHost.tsx');
+  const tests = commit(6, 'apps/assistant/src/web/settings/__tests__/BrowserHost.test.tsx');
+  const sha = commit(7, browser, 'docker/other/server.mjs', 'apps/assistant/src/web/settings/Place.tsx');
+  const snapshot = collectHistory(directory, sha);
+  expect(snapshot?.topics['browser-host']).toEqual({
+    positions: [4, 3, 2, 1, 0],
+    code: { sha: code, date: '2025-01-05' },
+    tests: { sha: tests, date: '2025-01-06' },
+  });
+  expect(snapshot?.topics['browser-handoff'].positions).toEqual([5]);
+});
+
+it('distinguishes the image exporter from its executable release checks', () => {
+  const { directory, commit } = repository();
+  commit(1, 'README.md');
+  const code = commit(2, 'docker/agent-paas/export-images.sh');
+  const tests = commit(3, 'docker/agent-paas/verify-releases.mjs');
+  const sha = commit(4, 'docker/agent-paas/export-images.mjs', 'docker/agent-paas/verify-releases.sh');
+  expect(collectHistory(directory, sha)?.topics['portable-agents']).toEqual({
+    positions: [1, 0],
+    code: { sha: code, date: '2025-01-02' },
+    tests: { sha: tests, date: '2025-01-03' },
+  });
+});
+
+it('tracks each independent product direction even when several share the same area', () => {
+  const { directory, commit } = repository();
+  commit(1, 'README.md');
+  const sources = {
+    'failure-replay': 'packages/agent-core/src/testing/cassette-provider.ts',
+    rehearsal: 'packages/agent-platform-robota/src/testing/index.ts',
+    'project-memory': 'apps/assistant/src/server/memory/choose.ts',
+    'compare-solutions': 'packages/agent-product/src/command/fork/fork-command.ts',
+    'compare-models': 'packages/agent-framework/src/evals/runner.ts',
+    artifacts: 'apps/assistant/src/shared/contract/artifacts.ts',
+    'restore-files': 'packages/agent-product/src/command/rewind/rewind-command.ts',
+    'agent-versions': 'packages/agent-platform-robota/src/agent-profile.ts',
+    workflows: 'packages/agent-product/src/command/skills/skills-command.ts',
+    'screen-evidence': 'packages/agent-cli/src/goal/goal-screen-evidence.ts',
+    'portable-agents': 'apps/personal-agent-host/src/releases.ts',
+  };
+  const files = Object.values(sources);
+  commit(2, ...files.filter((_, i) => i % 2 === 0));
+  const sha = commit(3, ...files.filter((_, i) => i % 2 === 1));
+  const snapshot = collectHistory(directory, sha);
+  const tracked = Object.keys(snapshot!.topics).sort();
+  expect(tracked).toEqual(Object.keys(en.roadmap.topics).sort());
+  expect(tracked).toEqual(Object.keys(ko.roadmap.topics).sort());
+  Object.keys(sources).forEach((id, index) => {
+    expect(snapshot?.topics[id].positions, id).toEqual([index % 2]);
+  });
+});
+
+it('keeps a general conversation or review change out of the planned editors and screenshots', () => {
+  const { directory, commit } = repository();
+  commit(1, 'README.md');
+  const sha = commit(
+    2,
+    'apps/assistant/src/shared/contract/thread.ts',
+    'packages/agent-cli/src/goal/goal-pull-request.ts',
+    'packages/agent-platform-console/src/console/views/playground.ts',
+  );
+  const snapshot = collectHistory(directory, sha);
+  expect(snapshot?.topics.artifacts.positions).toEqual([]);
+  expect(snapshot?.topics['screen-evidence'].positions).toEqual([]);
+  expect(snapshot?.topics.rehearsal.positions).toEqual([]);
 });

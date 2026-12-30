@@ -184,7 +184,9 @@
   },
   "roadmap": {
     "title": "Product roadmap",
-    "intro": "We want agents to improve __PRODUCT_DISPLAY_NAME__ itself. That starts with recovering interrupted work, checking results against sources and learning from failures on new tasks.",
+    "scope": "{count} product directions",
+    "back": "Back to filters",
+    "intro": "We want agents to learn from a failed run, test a better approach and put it to work. That could mean turning a Desk report into a reusable skill or comparing two fixes before releasing one.",
     "reviewed": "Priorities reviewed {date}",
     "timing": "Priorities can change. No release dates are set.",
     "filter": "Filter priorities by product area",
@@ -197,72 +199,18 @@
     "suggest": "Suggest an idea",
     "now": {
       "title": "Now",
-      "caption": "Problems to solve first",
-      "detail": "How we’ll check",
-      "development": {
-        "title": "Resume interrupted work safely",
-        "why": "Reconnect to a session without sending a message or running a tool twice.",
-        "check": "Stop the agent before, during and after a tool call. The SDK and CLI must agree on what ran, ask when the outcome is unknown and never repeat an external write on their own.",
-        "link": "Read the session recovery rules"
-      },
-      "apps": {
-        "title": "Hand a web task back to Desk",
-        "why": "Sign in yourself, then let Desk find the right result even if the page changed.",
-        "check": "Try 20 tasks with changing pages and sign-in handoffs. Aim for at least 18 completions, no clicks on stale screens and no trips outside the allowed sites. Record time and cost.",
-        "link": "See the browser trials"
-      },
-      "platform": {
-        "title": "Keep search reliable at peak load",
-        "why": "App teams need to know how long searches take and what they cost when requests arrive together.",
-        "check": "One trial completed 44 of 44 requests. Before offering sustained capacity, repeat the workload across projects, check provider limits and reconcile retries against usage records.",
-        "link": "See the load tests"
-      }
+      "caption": "Choose where work runs, rehearse actions safely and recover when something goes wrong.",
+      "detail": "How we’ll check"
     },
     "next": {
       "title": "Next",
-      "caption": "Work that depends on those results",
-      "detail": "What has to happen first",
-      "development": {
-        "title": "Release readiness on unfamiliar tasks",
-        "why": "Find regressions before an upgrade interrupts a conversation or breaks a tool.",
-        "check": "Once runs can be replayed safely, compare both versions on 20 held-out tasks, three times each. Check the tool path, final result and cost. A critical regression blocks a recommendation.",
-        "link": "Explore the evaluation suite"
-      },
-      "apps": {
-        "title": "Research you can steer and verify",
-        "why": "Choose the sources, adjust the plan mid-search and get a report with evidence for each claim.",
-        "check": "First preserve completed steps when someone changes the plan. Check each claim against its source, flag gaps and keep private material out of public searches.",
-        "link": "Read how web access works"
-      },
-      "platform": {
-        "title": "Carry decisions across tool views",
-        "why": "Approve a specific action once and see the same decision in the app and the service.",
-        "check": "After safe recovery, distinguish a question from an approval or an external result. A changed request, a different user or a revoked grant must never inherit an earlier approval.",
-        "link": "Read the tool approval contract"
-      }
+      "caption": "Separate project data, compare alternatives and keep the changes that work.",
+      "detail": "What would count as success"
     },
     "explore": {
       "title": "Exploring",
-      "caption": "Ideas under consideration",
-      "detail": "The open question",
-      "development": {
-        "title": "Can an agent repair its own patch?",
-        "why": "A failed check should give an agent enough context to propose a better fix.",
-        "check": "Could an isolated retry reproduce the failure and attach new checks to the exact revision? Limit retries, discard stale results and leave the merge decision to a person.",
-        "link": "Read the early results"
-      },
-      "apps": {
-        "title": "Briefings you can pause and share",
-        "why": "Follow a changing topic, then share the finding without sharing the whole conversation.",
-        "check": "Could a paused schedule resume without duplicate messages? Preview the selected findings and sources, exclude private tool output and allow access to be revoked.",
-        "link": "Discuss recurring briefings"
-      },
-      "platform": {
-        "title": "Explain an action without its private data",
-        "why": "Teams need to trace who authorized an action and what it cost.",
-        "check": "Can a small record connect the approval, tool result, time and cost without storing prompts or private responses? Keep missing usage distinct from zero.",
-        "link": "See the telemetry boundaries"
-      }
+      "caption": "Can agents turn a successful run into a process that works again in another setting?",
+      "detail": "The open question"
     },
     "available": "Available today",
     "current": "Try these in the public beta. Check the release notes for version details.",
@@ -290,6 +238,134 @@
       "code": "Latest code change",
       "tests": "Latest test change",
       "both": "Latest code and test change"
+    },
+    "topics": {
+      "browser-host": {
+        "title": "Choose where Desk opens public pages",
+        "why": "Use the managed service for everyday browsing or an approved Linux host for tests. Choose separately for each account.",
+        "check": "Run two accounts on different hosts. Switching affects the next task only. A failed host must stop the task without sending it elsewhere. Sign-in tabs stay separate.",
+        "link": "Inspect the public page renderer"
+      },
+      "failure-replay": {
+        "title": "Share a failure that others can replay",
+        "why": "Give a maintainer a way to reproduce a broken run on another machine without your chat history or API keys.",
+        "check": "Replace private inputs with examples and external calls with recorded test responses. Reproduce all ten sample failures offline. Check the files for private data before export.",
+        "link": "See how offline replay works"
+      },
+      "rehearsal": {
+        "title": "Rehearse a task before going live",
+        "why": "Preview which tools an agent would use, who would receive a message and where it would ask for approval.",
+        "check": "Try ten scenarios with simulated replies. Check that each preview names the expected recipient and approval step, with zero real messages, third-party calls or model charges.",
+        "link": "See how tests simulate a run"
+      },
+      "browser-handoff": {
+        "title": "Hand a web task back to Desk",
+        "why": "Sign in yourself, then let Desk find the right result even if the page changed.",
+        "check": "Try 20 tasks with changing pages and sign-in handoffs. Aim for at least 18 completions, no clicks on stale screens and no trips outside the allowed sites. Record time and cost.",
+        "link": "See the browser trials"
+      },
+      "resume": {
+        "title": "Resume interrupted work safely",
+        "why": "Reconnect to a session without sending a message or running a tool twice.",
+        "check": "Stop the agent before, during and after a tool call. The SDK and CLI must agree on what ran, ask when the outcome is unknown and never repeat an external write on their own.",
+        "link": "Read the session recovery rules"
+      },
+      "search-capacity": {
+        "title": "Keep search reliable at peak load",
+        "why": "App teams need to know how long searches take and what they cost when requests arrive together.",
+        "check": "One trial completed 44 of 44 requests. Before offering sustained capacity, repeat the workload across projects, check provider limits and reconcile retries against usage records.",
+        "link": "See the load tests"
+      },
+      "project-memory": {
+        "title": "Keep a separate memory for each project",
+        "why": "Switch from client work to a personal project without carrying files, memories or conversations across.",
+        "check": "Define which sources each project can use. Switch between two projects 30 times and inspect answers and tool inputs for any reference to the other project.",
+        "link": "See how Desk selects memories"
+      },
+      "compare-solutions": {
+        "title": "Try two fixes and keep the better one",
+        "why": "Compare two agents’ changes and test results side by side, then apply just the solution you choose.",
+        "check": "Give each attempt an isolated copy of the same starting files. Apply one patch and verify the other leaves no changes. Stop on conflicts with your own edits.",
+        "link": "See how sessions branch today"
+      },
+      "compare-models": {
+        "title": "Choose a model for your workload",
+        "why": "See where each model fails and compare response time and cost per successful task.",
+        "check": "Run the same 20 anonymized tasks with the same tools on each model. Include failed attempts in costs. If results or prices are missing, flag the gaps and withhold rankings.",
+        "link": "Inspect the evaluation runner"
+      },
+      "artifacts": {
+        "title": "Edit a draft beside your conversation",
+        "why": "Revise a paragraph or a set of table cells with Desk, compare versions and restore the one you want.",
+        "check": "Track versions before editing. Make ten changes to selected passages, check untouched text and restore each saved version exactly.",
+        "link": "See what a Desk message can hold"
+      },
+      "restore-files": {
+        "title": "Undo changes one file at a time",
+        "why": "Inspect an agent’s edits, restore one file and keep the changes you still need.",
+        "check": "Compare files with a saved checkpoint and flag untracked files. Restore one of three files, verify the other two byte for byte and protect later edits.",
+        "link": "Read the current restore logic"
+      },
+      "agent-versions": {
+        "title": "Roll out an agent update and undo it",
+        "why": "Test a set of instructions, tools and model settings as one version before promoting it to production.",
+        "check": "Pin each run to a configuration. Deploy and roll back while ten runs are active. Only new runs may switch versions, and no grant may expand automatically.",
+        "link": "Inspect agent profiles"
+      },
+      "guided-research": {
+        "title": "Research you can steer and verify",
+        "why": "Choose the sources, adjust the plan mid-search and get a report with evidence for each claim.",
+        "check": "First preserve completed steps when someone changes the plan. Check each claim against its source, flag gaps and keep private material out of public searches.",
+        "link": "Read how web access works"
+      },
+      "release-checks": {
+        "title": "Release readiness on unfamiliar tasks",
+        "why": "Find regressions before an upgrade interrupts a conversation or breaks a tool.",
+        "check": "Once runs can be replayed safely, compare both versions on 20 held-out tasks, three times each. Check the tool path, final result and cost. A critical regression blocks a recommendation.",
+        "link": "Explore the evaluation suite"
+      },
+      "approvals": {
+        "title": "Carry decisions across tool views",
+        "why": "Approve a specific action once and see the same decision in the app and the service.",
+        "check": "After safe recovery, distinguish a question from an approval or an external result. A changed request, a different user or a revoked grant must never inherit an earlier approval.",
+        "link": "Read the tool approval contract"
+      },
+      "workflows": {
+        "title": "Turn a finished task into a reusable skill",
+        "why": "Keep the steps behind a useful report, edit them and run them again for a different topic.",
+        "check": "Can five new inputs produce the requested reports using the same steps? Preview what will run and require fresh access decisions without copying earlier credentials.",
+        "link": "See how skills work in the CLI"
+      },
+      "screen-evidence": {
+        "title": "Show reviewers what changed on screen",
+        "why": "Attach before and after views and steps to repeat the same interaction on a proposed patch.",
+        "check": "Can an independent reviewer reproduce ten interface changes in an isolated session? Measure how many they can repeat. Reject private screens and evidence from another revision.",
+        "link": "Inspect how changes reach review"
+      },
+      "portable-agents": {
+        "title": "Move one agent package between hosts",
+        "why": "Take a tested agent to another server and see which tools and permissions it needs before starting.",
+        "check": "Can the same package finish the same task on two hosts? Block startup if a required capability is missing. Keep credentials and previous sessions on their original host.",
+        "link": "Read the deployment guide"
+      },
+      "briefings": {
+        "title": "Briefings you can pause and share",
+        "why": "Follow a changing topic, then share the finding without sharing the whole conversation.",
+        "check": "Could a paused schedule resume without duplicate messages? Preview the selected findings and sources, exclude private tool output and allow access to be revoked.",
+        "link": "Discuss recurring briefings"
+      },
+      "repair": {
+        "title": "Can an agent repair its own patch?",
+        "why": "A failed check should give an agent enough context to propose a better fix.",
+        "check": "Could an isolated retry reproduce the failure and attach new checks to the exact revision? Limit retries, discard stale results and leave the merge decision to a person.",
+        "link": "Read the early results"
+      },
+      "audit": {
+        "title": "Explain an action without its private data",
+        "why": "Teams need to trace who authorized an action and what it cost.",
+        "check": "Can a small record connect the approval, tool result, time and cost without storing prompts or private responses? Keep missing usage distinct from zero.",
+        "link": "See the telemetry boundaries"
+      }
     }
   },
   "showcase": {
