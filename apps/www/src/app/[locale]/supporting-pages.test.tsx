@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -25,6 +26,17 @@ import EnterprisePage from './enterprise/page';
 import RoadmapPage from './roadmap/page';
 import copy from './__fixtures__/supporting-pages-copy.json';
 import ShowcasePage from './showcase/page';
+
+// Parse the exported markup without running scripts, using the site's existing browser fixture.
+const uiRequire = createRequire(new URL('../../../../../packages/agent-ui-web/package.json', import.meta.url));
+const { JSDOM } = uiRequire('jsdom');
+
+function sectionByTitle(page: DocumentFragment, title: string): HTMLElement {
+  const section = [...page.querySelectorAll('h2')]
+    .find((heading) => heading.textContent?.trim() === title)?.closest('section');
+  if (!section) throw new Error(`Missing roadmap section: ${title}`);
+  return section;
+}
 
 /** None of the phrases may appear, in either language. */
 function expectNone(html: string, phrases: readonly string[]): void {
@@ -60,11 +72,57 @@ describe.each(['en', 'ko'] as const)('%s supporting content', (locale) => {
     expect(html).toContain(copy.required.projectTeam[locale]);
   });
 
-  it('distinguishes historical shipped work from current planning', async () => {
-    const html = await markup(RoadmapPage, locale);
-    expectNone(html, copy.forbidden.ongoingReviewClaims);
-    expect(html).not.toContain('v1.0.0');
-    expect(html).toContain(copy.required.releaseReadiness[locale]);
-    expect(html).toContain(copy.required.earlierBeta[locale]);
+  const roadmap = (locale === 'ko' ? ko : en).roadmap;
+  const renderRoadmap = async (): Promise<DocumentFragment> =>
+    JSDOM.fragment(await markup(RoadmapPage, locale));
+
+  it('dates the roadmap review and separates beta capabilities from tentative plans', async () => {
+    const page = await renderRoadmap();
+    expectNone(page.textContent ?? '', [...copy.forbidden.ongoingReviewClaims, 'v1.0.0', 'beta.67']);
+    expect(page.querySelector('time')?.dateTime).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+    expect(page.textContent).toContain(copy.required.uncommittedTiming[locale]);
+    expect(page.textContent).toContain(copy.required.releaseReadiness[locale]);
+    const available = sectionByTitle(page, roadmap.available);
+    const guides = [...available.querySelectorAll('a[href]')];
+    for (const label of Object.values(roadmap.guides)) {
+      expect(guides.some((guide) => guide.textContent?.includes(label))).toBe(true);
+    }
+    expect(available.querySelector('a[href$="/releases"]')?.textContent).toContain(roadmap.releases);
+    const feedback = sectionByTitle(page, roadmap.feedback);
+    expect(feedback.querySelector('a[href$="/discussions"]')?.textContent).toContain(roadmap.suggest);
+    expect(feedback.querySelector('a[href$="/issues"]')?.textContent).toContain(roadmap.issues);
+  });
+
+  it('offers every area by default with a labeled choice for narrowing the roadmap', async () => {
+    const page = await renderRoadmap();
+    expect(page.querySelector('fieldset legend')?.textContent).toContain(roadmap.filter);
+    const options = [...page.querySelectorAll<HTMLInputElement>('fieldset input[type="radio"][name="area"]')];
+    expect(options.filter((option) => option.checked).map((option) => option.value)).toEqual(['all']);
+    for (const [value, name] of Object.entries(roadmap.areas)) {
+      const option = options.find((radio) => radio.value === value);
+      expect(option?.labels?.[0]?.textContent).toContain(name);
+    }
+  });
+
+  it('pairs each outcome with its reason, decision criterion and source before hydration', async () => {
+    const page = await renderRoadmap();
+    for (const horizon of [roadmap.now, roadmap.next, roadmap.explore]) {
+      const section = sectionByTitle(page, horizon.title);
+      expect(section.textContent).toContain(horizon.caption);
+      const cards = [...section.querySelectorAll('details')];
+      for (const area of ['development', 'apps', 'platform'] as const) {
+        const item = horizon[area];
+        const card = cards.find((entry) => entry.querySelector('summary')?.textContent?.includes(item.title));
+        const summary = card?.querySelector('summary')?.textContent;
+        expect(summary).toContain(roadmap.areas[area]);
+        expect(summary).toContain(item.why);
+        expect(card?.textContent).toContain(horizon.detail);
+        expect(card?.textContent).toContain(item.check);
+        const source = card?.querySelector('a[href]');
+        expect(source?.textContent).toContain(item.link);
+        if (locale === 'ko') expect(source?.textContent).toContain(roadmap.english);
+        expect(source?.getAttribute('href')).toMatch(/^(?:https:\/\/|__PROJECT_\w+_URL__\/)\S+/u);
+      }
+    }
   });
 });
