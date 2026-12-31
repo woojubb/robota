@@ -8,6 +8,26 @@
   text-align: start;
   color: var(--ink);
 }
+.remote-resources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.remote-review .remote-resources ul[role='list'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding: 0;
+  list-style: none;
+}
+.remote-resources li {
+  min-width: 0;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius);
+  background: var(--sunk);
+  font: var(--text-note) var(--pd-mono);
+  overflow-wrap: anywhere;
+}
 .dialog:has(> .remote-live) {
   width: min(84rem, calc(100vw - 1rem));
   max-height: calc(100dvh - 1rem);

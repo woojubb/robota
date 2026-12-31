@@ -1,7 +1,13 @@
 /** A person alone can start a private tab. Only its opaque shutdown reference is durable. */
 import { numberOf, textOf, within } from '@robota-sdk/service-kit';
 
-import { REMOTE_MS, UUID, remoteAddress, type TRemoteAnswer } from '../../shared/remote-browser';
+import {
+  REMOTE_MS,
+  UUID,
+  remoteAddress,
+  remoteResourceHosts,
+  type TRemoteAnswer,
+} from '../../shared/remote-browser';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
 import type { IHost } from '../person/ports';
@@ -95,7 +101,7 @@ export function createControl(core: ICore, host: IHost) {
     });
   }
 
-  async function open(key: IKey, url: URL): Promise<TRemoteAnswer> {
+  async function open(key: IKey, url: URL, resourcesReviewed: boolean): Promise<TRemoteAnswer> {
     const owner = host.person();
     if (leaving || !owner || !browser || !host.sessionCurrent) return { status: 'unavailable' };
     const expires = core.now() + REMOTE_MS;
@@ -133,7 +139,7 @@ export function createControl(core: ICore, host: IHost) {
         return { status: 'closed' };
       // Reserve synchronously before any external call. A cancellation while acquiring
       // holds the row until even a late provider id can be registered and closed.
-      const id = await browser.acquire(url.hostname);
+      const id = await browser.acquire(url, resourcesReviewed);
       if (!owns(key)) {
         // The object was replaced while acquiring. No viewer was ever created.
         await within(CLOSE_MS, browser.close(id));
@@ -188,9 +194,22 @@ export function createControl(core: ICore, host: IHost) {
     if (typeof control !== 'string' || !UUID.test(control) || Object.keys(query).length)
       return refuse('invalid');
     const key = { session, control };
-    if (action === 'start' && Object.keys(body).length === 3) {
+    if (action === 'start') {
       const url = remoteAddress(body['url']) ?? refuse('invalid');
-      return open(key, url);
+      const fields = Object.keys(body).length;
+      if (fields === 3) return open(key, url, false);
+      // The client acknowledges a displayed list. It never chooses session permissions.
+      const resources = body['resources'];
+      const expected = remoteResourceHosts(url);
+      if (
+        fields !== 4 ||
+        !Array.isArray(resources) ||
+        !expected.length ||
+        resources.length !== expected.length ||
+        expected.some((name, index) => resources[index] !== name)
+      )
+        return refuse('invalid');
+      return open(key, url, true);
     }
     if (action !== 'stop') {
       const request = screenAction(body, control);

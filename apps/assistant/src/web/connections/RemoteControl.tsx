@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 
-import { REMOTE_MS, remoteAddress, viewerUrl } from '../../shared/remote-browser';
+import { REMOTE_MS, remoteAddress, remoteResourceHosts, viewerUrl } from '../../shared/remote-browser';
 import { usePlace, type IPlace } from '../app/address';
 import { useVisible } from '../app/browser';
 import { useDesk } from '../app/desk';
@@ -99,6 +99,7 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
   const labels = useWords(words);
   const t = labels.remote;
   const { call } = useDesk();
+  const resources = remoteResourceHosts(url);
   const [stage, setStage] = useState<TStage>('review');
   const active = useRef<string>(undefined);
 
@@ -142,7 +143,12 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
     setStage('starting');
     try {
       const result = await call('POST /remote-browser', {
-        body: { action: 'start', url: url.href, control },
+        body: {
+          action: 'start',
+          url: url.href,
+          control,
+          ...(resources.length ? { resources } : {}),
+        },
         signal: AbortSignal.timeout(25_000),
       });
       if (active.current !== control) {
@@ -183,7 +189,22 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
           {address}
           {stage === 'review' ? (
             <>
-              <p>{t.separate}</p>
+              {resources.length ? (
+                <>
+                  <p>{t.fresh}</p>
+                  <div className="remote-resources">
+                    <p>{t.resources}</p>
+                    <ul role="list" dir="ltr">
+                      {resources.map((host) => (
+                        <li key={host}>{host}</li>
+                      ))}
+                    </ul>
+                    <p>{t.originOnly}</p>
+                  </div>
+                </>
+              ) : (
+                <p>{t.separate}</p>
+              )}
               <p>{t.privacy}</p>
               <p>{t.safety}</p>
               <div className="actions">

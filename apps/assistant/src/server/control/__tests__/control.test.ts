@@ -42,7 +42,7 @@ function setup() {
 it('opens once, isolates the viewer from chat and unrelated sessions, and forgets the browser when stopped', async () => {
   const { s, browser, start, stop, take } = setup();
   expect(await start()).toEqual({ status: 'open', viewer, remainingMs: 150000 });
-  expect(browser.acquire).toHaveBeenCalledExactlyOnceWith('www.example.org');
+  expect(browser.acquire).toHaveBeenCalledExactlyOnceWith(new URL(url), false);
   expect(browser.view).toHaveBeenCalledExactlyOnceWith('opaque-id', new URL(url));
   expect(take).toHaveBeenCalledExactlyOnceWith('remoteBrowsers');
   await stop(control, 'session-2');
@@ -109,6 +109,41 @@ it('rejects invalid routes, private addresses and extra fields before reserving 
   expect(browser.acquire).not.toHaveBeenCalled();
   expect(await start()).toHaveProperty('viewer');
   expect((await stage().request(route, { body: request })).body).toEqual({ status: 'unavailable' });
+});
+
+it('checks the reviewed resources for this exact page before consuming a launch', async () => {
+  const { s, take, browser, stop } = setup();
+  const page = 'https://search.naver.com/search.naver?query=tea';
+  const request = { action: 'start', control, url: page };
+  const resources = ['ssl.pstatic.net', 'search.pstatic.net'];
+  for (const body of [
+    { ...request, resources: [] },
+    { ...request, resources: null },
+    { ...request, resources: resources.join(',') },
+    { ...request, resources: resources.slice(0, 1) },
+    { ...request, resources: [...resources].reverse() },
+    { ...request, resources: ['*.pstatic.net', resources[1]] },
+    { ...request, resources: [...resources, 'another.example.org'] },
+    { ...request, resources, extra: true },
+    { ...request, resources, url: 'https://www.naver.com/' },
+    { ...request, resources, url: 'https://search.naver.com/login' },
+    { ...request, resources, url: 'https://search.naver.com.example.org/search.naver?query=tea' },
+    { ...request, resources: [], url },
+  ]) {
+    expect((await s.request(route, { body, session })).status).toBe(400);
+  }
+  expect(browser.acquire).not.toHaveBeenCalled();
+  expect(take).not.toHaveBeenCalled();
+  expect(s.core.today('remoteBrowsers')).toBe(0);
+  const reply = await s.request(route, { body: { ...request, resources }, session });
+  expect(reply.body).toHaveProperty('status', 'open');
+  expect(browser.acquire).toHaveBeenCalledExactlyOnceWith(new URL(page), true);
+  expect(browser.view).toHaveBeenCalledExactlyOnceWith('opaque-id', new URL(page));
+  await stop();
+  const legacy = await s.request(route, { body: { ...request, control: other }, session });
+  expect(legacy.body).toHaveProperty('status', 'open');
+  expect(browser.acquire).toHaveBeenLastCalledWith(new URL(page), false);
+  await stop(other);
 });
 
 it('keeps a stop before a delayed start across a restart', async () => {
