@@ -41,7 +41,6 @@
     "architecture": "Architecture",
     "install": "Install"
   },
-  "proofEyebrow": "The shared foundation",
   "proofTitle": "Explore the components and run your first query.",
   "proofLead": "The agent framework brings together sessions, tools, and permission checks. The coding CLI is a maintained interface built on that framework. You can also use the framework in your own Node.js app.",
   "sdkLabel": "Agent framework",
@@ -57,7 +56,6 @@
   "copyFailed": "Copy failed. Select the code to copy it.",
   "exampleNote": "The SDK example uses the Node host from @robota-sdk/agent-framework/node. You also need a running OpenAI-compatible server and the ID of a loaded model. The local port is an example. The 'local' API key is a placeholder for a server without authentication; replace it with your server's credential if needed. The example does not show a real model response.",
   "codeSource": "Inspect the framework source",
-  "tasksEyebrow": "Choose a first task",
   "tasksTitle": "Choose how to start.",
   "prereqLabel": "Before you run it",
   "tasks": [
@@ -74,9 +72,8 @@
       "action": "Read CLI setup"
     }
   ],
-  "featuresEyebrow": "SDK and CLI capabilities",
   "featuresTitle": "Available now.",
-  "featuresLead": "These capabilities are available in the public SDK packages or the coding CLI built from them. Each card lists the relevant packages, classes, flags, or commands and links to the detailed guide.",
+  "featuresLead": "Expand a topic to find the SDK packages, CLI commands and guides for each feature.",
   "guideLink": "Guide",
   "sourceLink": "Package README",
   "featureGroups": {
@@ -239,7 +236,6 @@
       "body": "Check settings, providers, workspace trust, and plugins in one report. Summarize local token usage and cost without sending content, export metrics without conversation content, and run evaluations as code."
     }
   },
-  "cliEyebrow": "The coding CLI",
   "cliTitle": "Run an agent in your terminal.",
   "cliLead": "Work interactively in the terminal or automate tasks with scripts. The npm CLI also offers an optional browser view on your computer.",
   "cliFlows": [
@@ -271,7 +267,6 @@
   "shellLabel": "In a shell",
   "sessionLabel": "Inside a session",
   "cliGuideLink": "Read the CLI reference",
-  "safetyEyebrow": "Permissions and safety",
   "safetyTitle": "Decide what the agent may do.",
   "safetyLead": "Deny, ask, and allow rules are checked before the permission mode is applied. Choose a mode when you start a run or change it during the session.",
   "modeTableCaption": "What each permission mode allows",
@@ -324,7 +319,6 @@
     }
   ],
   "safetyLink": "Read the permissions and hooks guide",
-  "architectureEyebrow": "Architecture",
   "architectureTitle": "Build products on reusable libraries.",
   "architectureLead": "The libraries under packages/ are neutral and reusable. The CLI and apps combine them for specific purposes. Each layer depends only on the layers below it.",
   "layers": {
@@ -371,7 +365,6 @@
     }
   },
   "packagesLink": "Browse the package index",
-  "installEyebrow": "Install",
   "installTitle": "Choose how to run it.",
   "installLead": "The npm CLI and Node examples require Node.js 22.12 or later. The standalone CLI runs without Node.js.",
   "installOptions": {
@@ -399,7 +392,6 @@
   "binaryUnix": "macOS / Linux",
   "binaryWindows": "Windows PowerShell",
   "releasesLink": "See all releases",
-  "fitEyebrow": "Source and licensing",
   "fitTitle": "Review the source and usage terms.",
   "fitLead": "The public source shows how the SDK and CLI are assembled. Start with the packages and code relevant to your task.",
   "fitItems": [
@@ -417,12 +409,10 @@
     }
   ],
   "fitLink": "Explore the showcase",
-  "visionEyebrow": "Our long-term goal",
   "visionTitle": "Our agents develop and improve one another.",
   "visionBody": "This is the project's long-term goal, rather than a promised capability. Today, the SDK and coding CLI let you choose providers, tools, and host behavior explicitly. Reliable autonomous self-development still needs to be demonstrated through actual results as the system evolves.",
   "roadmapNote": "Explore our priorities and the latest code and test changes behind them.",
   "roadmapLink": "View the roadmap",
-  "faqEyebrow": "Before you start",
   "faqTitle": "Common questions",
   "faqs": [
     {

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ArrowUpRight, Check, Cloud, Layers, Plus, Terminal } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronDown, Cloud, Layers, Terminal } from 'lucide-react';
 import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { MarketingPageSeo } from '@/components/MarketingPageSeo';
@@ -139,13 +139,14 @@ export default async function RoadmapPage({ params }: PageProps) {
   return (
     <>
       <MarketingPageSeo locale={locale === 'ko' ? 'ko' : 'en'} page="roadmap" />
-      <div className="roadmap">
+      <div className="roadmap site-width">
         <header className="map-intro">
-          <div>
-            <span className="map-count">{t('scope', { count: topics.length })}</span>
-            <h1>{t('title')}</h1>
-            <p>{t('intro')}</p>
+          <h1 className="site-title">{t('title')}</h1>
+          <p className="site-lead">{t('intro')}</p>
+          <div className="map-review">
+            <span>{t('scope', { count: topics.length })}</span>
             <time dateTime={reviewedOn}>{t('reviewed', { date })}</time>
+            <p>{t('timing')}</p>
           </div>
           <RouteMap />
         </header>
@@ -161,32 +162,37 @@ export default async function RoadmapPage({ params }: PageProps) {
               </label>
             ))}
           </fieldset>
-          <p>{t('timing')}</p>
+          <nav className="map-jumps" aria-label={t('jump')}>
+            {horizons.map(({ id }) => (
+              <a key={id} href={`#${id}`}>{t(`${id}.title`)} <ArrowDown aria-hidden="true" size={14} /></a>
+            ))}
+            <a href="#activity">{t('progress.heading')} <ArrowDown aria-hidden="true" size={14} /></a>
+          </nav>
         </div>
 
-        <nav className="map-jumps" aria-label={t('jump')}>
-          {horizons.map(({ id }) => (
-            <a key={id} href={`#${id}`}>{t(`${id}.title`)} <ArrowDown aria-hidden="true" size={14} /></a>
-          ))}
-          <a href="#activity">{t('progress.heading')} <ArrowDown aria-hidden="true" size={14} /></a>
-        </nav>
         <div className="map-board">
           {horizons.map(({ id, entries }) => (
             <section key={id} className="map-lane" aria-labelledby={id} data-horizon={id}>
-              <h2 id={id} tabIndex={-1}>{t(`${id}.title`)}</h2>
-              <p>{t(`${id}.caption`)}</p>
+              <header>
+                <h2 id={id} tabIndex={-1}>{t(`${id}.title`)}</h2>
+                <p>{t(`${id}.caption`)}</p>
+              </header>
               <div className="map-topics">
                 {entries.map(([topic, { id: area, Icon }, link]) => (
                   <details key={topic} id={topic} className="map-topic" data-area={area}>
                     <summary>
-                      <span className="map-topic-area">
-                        <Icon aria-hidden="true" size={17} />
-                        {t(`areas.${area}`)}
-                        <Plus className="map-toggle" aria-hidden="true" size={18} />
+                      <span className="map-subject">
+                        <strong>{t(`topics.${topic}.title`)}</strong>
+                        <span className="map-why">{t(`topics.${topic}.why`)}</span>
                       </span>
-                      <strong>{t(`topics.${topic}.title`)}</strong>
-                      <span className="map-why">{t(`topics.${topic}.why`)}</span>
-                      {activity(topic)}
+                      <span className="map-facts">
+                        <span className="map-topic-area">
+                          <Icon aria-hidden="true" size={16} />
+                          {t(`areas.${area}`)}
+                        </span>
+                        {activity(topic)}
+                      </span>
+                      <ChevronDown className="map-toggle" aria-hidden="true" size={18} />
                     </summary>
                     <div className="map-evidence">
                       <strong>{t(`${id}.detail`)}</strong>

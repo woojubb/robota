@@ -10,7 +10,7 @@ export function MarketingPageSeo({ locale, page }: { locale: MarketingLocale; pa
   const items = breadcrumb && 'itemListElement' in breadcrumb ? breadcrumb.itemListElement : undefined;
   return <>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</gu, '\\u003c') }} />
-    {items && <nav className="site-breadcrumb" aria-label={(locale === 'ko' ? ko : en).breadcrumb}>
+    {items && <nav className="site-width site-breadcrumb" aria-label={(locale === 'ko' ? ko : en).breadcrumb}>
       <ol>
         <li><a href={marketingPath(locale)}>{items[0].name}</a></li>
         <li aria-current="page">{items[1].name}</li>

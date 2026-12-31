@@ -143,10 +143,14 @@ describe('hosted products across the site', () => {
       expect(second).toContain(`href="https://desk.robota.io/${locale}"`);
       expect(second.toLowerCase()).toContain(`hreflang="${locale}"`);
       expect(second).toContain('Desk');
+      const current = menu.match(/<a\b[^>]*aria-current="page"[^>]*>/gu);
+      expect(current).toHaveLength(1);
+      expect(current?.[0]).toContain(`href="/${locale}/roadmap"`);
     }
     const footer = renderToStaticMarkup(<Footer />);
     expect(footer).toContain(`Robota ${label}`);
     expect(footer).toContain('Robota Desk');
+    expect(footer).toContain(`href="/${locale}/beta"`);
     expect(footer).toContain('href="https://console.robota.io/"');
     expect(footer).toContain(`href="https://desk.robota.io/${locale}"`);
   });
@@ -176,6 +180,8 @@ for (const locale of ['en', 'ko'] as const) {
     const html = renderToStaticMarkup(<MarketingDocument locale={locale}>{page}</MarketingDocument>);
     expect(html.match(/<html\b/g)).toHaveLength(1);
     expect(html).toContain(`lang="${locale}"`);
+    expect(html).toContain('data-pd-palette="graphite"');
+    expect(html).toContain('data-astryx-theme="neutral"');
     expect(html.match(/<main\b/g)).toHaveLength(1);
     expect(html.match(/<h1\b/g)).toHaveLength(1);
   });

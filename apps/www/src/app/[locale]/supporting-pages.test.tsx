@@ -67,6 +67,14 @@ describe.each(['en', 'ko'] as const)('%s supporting content', (locale) => {
     expectNone(html, copy.forbidden.emailDiscussions);
   });
 
+  it('keeps license data and code accessible without interactive rendering', async () => {
+    const page = JSDOM.fragment(await markup(EnterprisePage, locale));
+    expect(page.querySelectorAll('table th[scope="col"]')).toHaveLength(2);
+    expect(page.querySelectorAll('table th[scope="row"]').length).toBeGreaterThan(0);
+    expect(page.querySelector('pre[tabindex="0"] code')?.textContent).toContain('OpenAIProvider');
+    expect(page.querySelector('details > summary')?.textContent).toBeTruthy();
+  });
+
   it('labels the CLI as a first-party reference with a source link', async () => {
     const html = await markup(ShowcasePage, locale);
     expect(html).toContain('__PROJECT_REPOSITORY_URL__/tree/main/packages/agent-cli');

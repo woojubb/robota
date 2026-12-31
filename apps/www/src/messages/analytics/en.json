@@ -1,7 +1,7 @@
 {
   "settings": "Analytics cookie settings",
   "label": "Analytics cookies",
-  "description": "We use Google Analytics to measure page visits and improve this site. It is optional, and you can change your choice at any time.",
+  "description": "Allow Google Analytics cookies to measure visits? You can change this choice anytime.",
   "reject": "Reject",
   "accept": "Accept"
 }

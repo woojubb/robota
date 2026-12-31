@@ -2,8 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
 import React from 'react';
+import { homeCopy } from '@/components/homeCopy';
 import enOg from '@/messages/og/en.json';
 import koOg from '@/messages/og/ko.json';
+import { hostedProducts } from './marketing';
 import { productPublicConfig } from './product-config.generated';
 
 type OgLocale = 'en' | 'ko';
@@ -13,16 +15,24 @@ const ogCopy: Record<OgLocale, typeof enOg> = { en: enOg, ko: koOg };
 
 export function getOgCopy(locale: OgLocale) {
   const brand = productPublicConfig.identity.displayName || 'Agent SDK + CLI';
-  return { brand, ...ogCopy[locale] };
+  const hosted = hostedProducts(locale);
+  const copy = ogCopy[locale];
+  const paths = hosted
+    ? [
+        { label: hosted.console.name, text: homeCopy[locale].hosted.console.body },
+        { label: hosted.desk.name, text: homeCopy[locale].hosted.desk.body },
+      ]
+    : [{ label: 'SDK', text: copy.sdk }, { label: 'CLI', text: copy.cli }];
+  return { brand, ...copy, heading: hosted ? homeCopy[locale].hosted.title : copy.heading, paths };
 }
 
 const colors = {
-  background: '#0b1711',
-  panel: '#11261c',
-  border: '#31543e',
-  accent: '#83eab9',
-  white: '#f0f8f2',
-  muted: '#b7c9be',
+  background: '#1c1c1e',
+  panel: '#282829',
+  border: '#454549',
+  accent: '#a5bffa',
+  white: '#fdfdfc',
+  muted: '#d4d4d6',
 };
 
 export async function renderOgImage(locale: OgLocale): Promise<ImageResponse> {
@@ -60,7 +70,7 @@ export async function renderOgImage(locale: OgLocale): Promise<ImageResponse> {
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', marginTop: 48 }}>
-        <div style={{ fontSize: locale === 'ko' ? 56 : 62, fontWeight: 700, letterSpacing: -2, lineHeight: 1.18 }}>
+        <div style={{ fontSize: locale === 'ko' ? 56 : 54, fontWeight: 700, letterSpacing: -2, lineHeight: 1.18 }}>
           {copy.heading}
         </div>
         <div style={{ color: colors.muted, fontSize: 30, marginTop: 21 }}>
@@ -71,14 +81,14 @@ export async function renderOgImage(locale: OgLocale): Promise<ImageResponse> {
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         <div style={{ width: '100%', height: 2, backgroundColor: colors.border, marginBottom: 34 }} />
         <div style={{ display: 'flex' }}>
-          {(['sdk', 'cli'] as const).map((path, index) => (
+          {copy.paths.map(({ label, text }, index) => (
             <div
-              key={path}
+              key={label}
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                width: index === 0 ? 501 : 539,
-                height: 131,
+                width: 520,
+                height: 144,
                 padding: '18px 24px',
                 marginRight: index === 0 ? 24 : 0,
                 border: `1px solid ${colors.border}`,
@@ -86,14 +96,14 @@ export async function renderOgImage(locale: OgLocale): Promise<ImageResponse> {
                 backgroundColor: colors.panel,
               }}
             >
-              <div style={{ color: colors.accent, fontSize: 17 }}>{`0${index + 1}  ${path.toUpperCase()}`}</div>
-              <div style={{ fontSize: 26, marginTop: 13 }}>{copy[path]}</div>
+              <div style={{ color: colors.accent, fontSize: 22 }}>{label}</div>
+              <div style={{ fontSize: 21, marginTop: 10, lineHeight: 1.34 }}>{text}</div>
             </div>
           ))}
         </div>
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', color: '#91bba2', fontSize: 17 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b9b9bb', fontSize: 17 }}>
         <div>{copy.footer}</div>
         <div>{copy.license}</div>
       </div>
