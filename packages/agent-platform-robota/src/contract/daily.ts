@@ -51,7 +51,7 @@ export const forecastTool: IAgentTool = {
 export const fortuneTool: IAgentTool = {
   name: DAILY_FORTUNE,
   description:
-    "Give today's playful daily fortune, for entertainment only. Call with {} for a general reading. Only include a zodiac animal the user named. Never ask for personal or birth details. No network is used.",
+    "Generate today's local fortune for entertainment, including a love reading. Use {} or a zodiac animal the user named. Never ask for personal or birth details. This uses no network. Never substitute it for a reading from a requested site.",
   parameters: {
     type: 'object',
     additionalProperties: false,

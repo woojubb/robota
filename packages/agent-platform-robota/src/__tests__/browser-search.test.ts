@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { browserSearchForm, BROWSER_SEARCH } from '../contract/index.js';
+import { browserSearchForm, BROWSER_SEARCH, DAILY_FORTUNE } from '../contract/index.js';
 import type { IBrowserPage, IWebUse } from '../index.js';
 import { createWebTools } from '../web-tools.js';
 import { capture } from './__fixtures__/browser-capture.js';
@@ -31,6 +31,7 @@ function site(input = ask, searches = 1, pages = 2, use?: IWebUse) {
     { search, browser, readPage },
     {
       bounds: { browser: true, pages, searches },
+      fortuneZone: 'Asia/Seoul',
       currentInput: input,
       said: () => [ask, input],
       withhold: ['Confidential'],
@@ -44,6 +45,31 @@ function site(input = ask, searches = 1, pages = 2, use?: IWebUse) {
 }
 
 describe('a public site search', () => {
+  it('keeps the requested site as the source of a relationship reading', async () => {
+    const { web, open, submit, spending } = site('Search "love fortune" on ' + url);
+    expect(web.tools.some(({ name }) => name === DAILY_FORTUNE)).toBe(false);
+    expect((await web.call(DAILY_FORTUNE, {}, signal)).isError).toBe(true);
+    expect(spending).not.toHaveBeenCalled();
+    await open();
+    expect(await submit()).toMatchObject({
+      isError: false,
+      sources: [{ url: form.action + '?query=love+fortune' }],
+    });
+  });
+
+  it('does not fall back to the offline reading when a site search is unavailable', async () => {
+    const web = createWebTools(undefined, {
+      bounds: { pages: 0, searches: 0 },
+      fortuneZone: 'Asia/Seoul',
+      currentInput: 'Search "love fortune" on ' + url,
+      said: () => [],
+      withhold: [],
+      spending: vi.fn(),
+    });
+    expect(web.tools).toEqual([]);
+    expect((await web.call(DAILY_FORTUNE, {}, signal)).isError).toBe(true);
+  });
+
   it.each([
     ask,
     'Please search for “green tea” on ' + url.toUpperCase(),
