@@ -7,6 +7,8 @@
   "open": "Open service sign-in in a new tab",
   "notice": "In your own browser, Desk cannot read or act on the service after sign-in. In a remote browser, you can ask AI to navigate or share just one screen.",
   "continue": "Continue in my browser",
+  "reading": "See today’s fortune on Naver",
+  "readingNote": "The new tab searches only for “today’s fortune” in Korean. Enter your birth details on Naver.",
   "review": "Check the site before opening",
   "draft": "This will not send your draft.",
   "verify": "Check that this is the official address. You may already be signed in on this browser.",

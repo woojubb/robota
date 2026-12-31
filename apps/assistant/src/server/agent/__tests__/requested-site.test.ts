@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+
+import ko from '../__fixtures__/requested-site.json';
+import { agentStage } from './parts';
+
+const ask = (words: string, preceding: string[] = [], searches = 2) => {
+  const history = preceding.flatMap((text, index) => [
+    { text, role: 'user' as const, at: index * 1000 },
+    { text: 'A previous answer', role: 'assistant' as const, at: index * 1000 + 1 },
+  ]);
+  return agentStage({ history }).agent.compose({ words, searches });
+};
+
+describe('the requested reading source', () => {
+  it.each([
+    ko.named,
+    ko.quoted,
+    ko.source,
+    'Search Naver for today’s fortune, especially my love life',
+  ])('does not substitute a local reading or a different provider for %s', (input) => {
+    const { request, searches } = ask(input);
+    expect(request.builtins).toBeUndefined();
+    expect(request.web).toBeUndefined();
+    expect(searches).toBe(0);
+    expect(request.input).toBe(input);
+    expect(request.instructions).toContain('person opens the search');
+    expect(request.instructions).not.toContain('daily_fortune');
+    expect(request.instructions).not.toContain('searches for today are used up');
+  });
+  it('recognizes bounded retries from the person, never from an earlier model answer', () => {
+    for (const words of [ko.repeat, ko.follow, ko.retrySite, 'Try again']) {
+      expect(ask(words, [ko.named]).request.builtins).toBeUndefined();
+      expect(ask(words, [ko.named, 'New topic']).request.web).toBeDefined();
+    }
+    expect(ask(ko.repeat, [ko.named, ko.repeat], 0).request.instructions).toContain(
+      'person opens the search',
+    );
+    const history = [{ role: 'assistant' as const, text: ko.named, at: 0 }];
+    expect(
+      agentStage({ history }).agent.compose({ words: ko.repeat, searches: 1 }).request.web,
+    ).toBeDefined();
+  });
+  it.each([ko.generic, ko.declined, ko.wrong, 'My love horoscope, no web'])(
+    'keeps ordinary and offline relationship readings available for %s',
+    (words) => {
+      const { request } = ask(words, [ko.named], 0);
+      expect(request.builtins?.dailyFortune).toBe(true);
+      expect(request.instructions).toContain('love');
+    },
+  );
+  it.each([ko.shared, ko.excerpt, 'Here is the result. Love horoscope: Be patient. Explain it.'])(
+    'keeps a supplied passage local to the conversation when interpreting %s',
+    (input) => {
+      const { request } = ask(input, [ko.named]);
+      expect(request.builtins).toBeUndefined();
+      expect(request.web).toBeUndefined();
+      expect(request.instructions).toContain('passage the person shared');
+      expect(request.instructions).not.toContain('person opens the search');
+    },
+  );
+  it('uses the public lookup path when a different source is requested', () => {
+    const { request } = ask(ko.different, [ko.named]);
+    expect(request.web?.browser).toBe(true);
+    expect(request.builtins?.dailyFortune).toBeFalsy();
+  });
+  it('keeps an explicitly requested public site available without the competing local instruction', () => {
+    const { request } = ask('Search "daily fortune" on https://example.org/');
+    expect(request.web?.browser).toBe(true);
+    expect(request.builtins?.dailyFortune).toBeFalsy();
+    expect(request.instructions).not.toContain('daily_fortune');
+  });
+});

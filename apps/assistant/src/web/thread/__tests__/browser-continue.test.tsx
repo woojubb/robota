@@ -95,6 +95,32 @@ it.each(LOCALES)(
   },
 );
 
+it.each(LOCALES)('offers a fixed public search only for a sent request in %s', (locale) => {
+  const labels = words[locale];
+  const text = 'Search Naver for today’s fortune, especially my love life';
+  const { calls, update } = renderOnDesk(<Shell />, { items: [item(1, { text })] }, {}, locale);
+  const box = screen.getByRole('textbox', { name: thread[locale].box.label });
+  fireEvent.change(box, { target: { value: text } });
+  expect(screen.queryByRole('link', { name: labels.reading })).toBeNull();
+  update({ items: [item(1, { who: 'person', cause: 'look', text })] });
+  expect(screen.queryByRole('link', { name: labels.reading })).toBeNull();
+  update({ items: [mine(text)] });
+  const link = screen.getByRole<HTMLAnchorElement>('link', { name: labels.reading });
+  expect(link.href).toBe(
+    'https://search.naver.com/search.naver?query=%EC%98%A4%EB%8A%98%EC%9D%98+%EC%9A%B4%EC%84%B8',
+  );
+  expect(link.target).toBe('_blank');
+  expect(link.rel).toBe('noopener noreferrer');
+  expect(link.getAttribute('referrerpolicy')).toBe('no-referrer');
+  expect(screen.getByText(labels.readingNote)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: labels.continue })).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(button(labels.remote.control));
+  expect(screen.getByText(link.href)).toBeTruthy();
+  expect(button(labels.remote.start)).toBeTruthy();
+  expect(calls).toEqual([]);
+});
+
 it('only offers a single explicit user destination, never a model-supplied destination', () => {
   const { update } = renderOnDesk(<Shell />, { items: [item(1, { text: url })] });
   const absent = () => expect(screen.queryByRole('button', { name: t.continue })).toBeNull();
