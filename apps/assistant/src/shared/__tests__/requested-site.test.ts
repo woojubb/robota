@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { readingDestination } from '../requested-site';
+import { readingDestination, readingFocus, readingURL } from '../requested-site';
 
 it('uses only the fixed public term even when a personal detail follows the request', () => {
   const url = readingDestination('Search Naver for my daily fortune. Born 1980-03-04.');
@@ -21,4 +21,17 @@ it.each([
   'A novel about Naver and a fortune',
 ])('creates no extra destination for %s', (message) => {
   expect(readingDestination(message)).toBeUndefined();
+});
+
+it('only carries the public topic and the requested section into a guided reading', () => {
+  const request =
+    '\ub124\uc774\ubc84 \ud648\ud398\uc774\uc9c0 \uac00\uc11c \uc624\ub298\uc758 \uc6b4\uc138\ub77c\uace0 \uce58\uace0 \ub0b4 \uc6b4\uc138\uc880 \ubd10\uc918. \uc560\uc815\uc6b4 \ud2b9\ud788 \uc54c\uace0\uc2f6\ub2e4';
+  expect(readingFocus(request.normalize('NFD'))).toBe('love');
+  expect(readingFocus('Search Naver for my horoscope, especially romance')).toBe('love');
+  expect(readingFocus('Search Naver for my fortune')).toBe('daily');
+  expect(readingDestination(request)?.href).toBe(readingURL().href);
+  const first = readingURL();
+  first.searchParams.set('other', 'private');
+  expect(readingURL().searchParams.size).toBe(1);
+  expect(readingURL().searchParams.get('query')).toBe('\uc624\ub298\uc758 \uc6b4\uc138');
 });

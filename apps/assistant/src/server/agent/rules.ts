@@ -53,8 +53,8 @@ export const FORTUNE_RULE = `For an unsourced daily or love fortune, use ${DAILY
 
 export const SITE_RULE = 'Use only the site or search method they requested. Do not substitute a local reading or a previous answer. Never send personal or birth details. Describe a refusal only when a tool reports it in this run. If a site or search form is unsupported, explain the limitation without blaming the site or claiming a search.';
 
-export const HANDOFF_RULE = (previous: boolean) =>
-  `The person opens the search themselves. Desk placed a link for today's fortune on their ${previous ? 'earlier' : 'current'} message. For the live page in Desk, guide them to Remote control on that message and then Start remote browser. They may also use the link in their own tab. No search or browser attempt occurred in this turn. Point to the requested section, such as love. Only they enter personal details on the site. Offer to interpret the text they choose to share. Never invent an outcome, blame their browser, claim to see their screen, or substitute a local fortune.`;
+export const HANDOFF_RULE =
+  'For the requested reading, explain only a visible result the person chooses to share with the screen reader. Have them enter details only on the site. Never ask for birth data, a pasted result or a private link. No reading is available from this request alone. Do not claim a browser failure or search, invent or disown a previous answer, substitute a local reading, or infer the existence of a particular result section. Address any separate task in their request.';
 
 const LOOK = [
   'Some time ago they asked you to look something up and to tell them at a set time. What they asked for is the input. Look it up now and write what you will say then.',

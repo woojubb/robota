@@ -6,6 +6,7 @@ export const REMOTE_MS = 150_000;
 export type TRemoteRequest =
   | { action: 'start'; url: string; control: string; network?: 'web' }
   | { action: 'snapshot'; control: string }
+  | { action: 'interpret'; control: string; focus: 'love' | 'daily'; locale: 'ko' | 'en' }
   | { action: 'assist'; control: string; frame: string; instruction: string }
   | { action: 'click'; control: string; frame: string }
   | { action: 'auto'; control: string; run: string; instruction: string }
@@ -16,6 +17,8 @@ export type TRemoteAnswer =
   | { status: 'open'; viewer: string; remainingMs: number }
   | { status: 'captured'; frame: string; capture: IBrowserCapture }
   | { status: 'advised'; text: string; point?: { x: number; y: number } }
+  | { status: 'interpreted'; text: string }
+  | { status: 'noResult' }
   | { status: 'clicked' }
   | { status: 'refreshing'; ticket: string }
   | { status: 'progress'; ticket: string; text: string }
