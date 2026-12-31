@@ -7,8 +7,7 @@
   "open": "Open service sign-in in a new tab",
   "notice": "In your own browser, Desk cannot read or act on the service after sign-in. In a remote browser, you can ask AI to navigate or share just one screen.",
   "continue": "Continue in my browser",
-  "reading": "See today’s fortune on Naver",
-  "readingNote": "The new tab searches only for “today’s fortune” in Korean. Enter your birth details on Naver.",
+  "reading": "Open in my browser",
   "review": "Check the site before opening",
   "draft": "This will not send your draft.",
   "verify": "Check that this is the official address. You may already be signed in on this browser.",
@@ -38,7 +37,14 @@
     "busy": "A remote browser is already in use. End the other session or wait for it to expire.",
     "unavailable": "The remote browser could not open this page. Check the address or use your own browser.",
     "limit": "The daily remote browser limit has been reached. Use your own browser or try again tomorrow.",
-    "uncertain": "The view has closed. We could not confirm that the remote browser stopped. Do not repeat any action until you check the result on the site."
+    "uncertain": "The view has closed. We could not confirm that the remote browser stopped. Do not repeat any action until you check the result on the site.",
+    "readingStart": "Open Naver fortune",
+    "readingNotice": "Search for today’s fortune in a fresh remote tab for up to 2 min 30 sec. Cloudflare receives the address and your input. Other sites, scripts, redirects and trackers may load.",
+    "readLove": "Explain visible love reading",
+    "readDaily": "Explain visible fortune",
+    "readingShare": "Scroll to the result and hide personal details. Asking AI shares the full remote screen once. The answer stays in this view only.",
+    "readingResult": "AI interpretation of your screen · Not saved in chat",
+    "noResult": "The requested result is not clear on this screen. Scroll to that section and try again."
   },
   "help": {
     "title": "Review the screen",

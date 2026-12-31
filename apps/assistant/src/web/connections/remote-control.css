@@ -185,3 +185,35 @@
     grid-area: 2 / 2;
   }
 }
+.reading-launch,
+.reading-answer {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  text-align: start;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.reading-launch {
+  max-width: 34rem;
+  justify-items: start;
+}
+.reading-launch small,
+.reading-answer strong {
+  color: var(--ink-soft);
+  font-size: var(--text-note);
+}
+.reading-answer bdi {
+  white-space: pre-wrap;
+}
+.remote-reading {
+  gap: 0.375rem;
+}
+.remote-live:has(.remote-reading) {
+  --task-height: min(13rem, 35dvh);
+}
+@media (max-width: 540px) {
+  .remote-live:has(.remote-reading) {
+    --task-height: min(15rem, 39dvh);
+  }
+}

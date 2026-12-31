@@ -1,0 +1,124 @@
+/** A person chooses a single visible result. No task, click or capture is queued on launch. */
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+
+import type { TRemoteRequest } from '../../shared/remote-browser';
+import { useDesk } from '../app/desk';
+import { useLocale, useWords } from '../app/words';
+import { words } from '../messages/browser-handoff';
+import { Button } from '../ui';
+
+export type TReading = Extract<TRemoteRequest, { action: 'interpret' }>['focus'];
+type TNotice = 'pending' | 'closed' | 'noResult' | 'busy' | 'unavailable' | 'limit' | 'uncertain';
+
+export interface IReading {
+  focus: TReading;
+  answer: string;
+  remember(text: string): void;
+}
+
+interface IReadingHelp extends IReading {
+  control: string;
+  loading: boolean;
+  expires: number;
+  children: (locked: boolean, visible: boolean) => ReactNode;
+}
+
+export function ReadingHelp({
+  control,
+  focus,
+  loading,
+  expires,
+  answer,
+  remember,
+  children,
+}: IReadingHelp) {
+  const locale = useLocale();
+  const { remote: t, help } = useWords(words);
+  const { call } = useDesk();
+  const [notice, setNotice] = useState<TNotice>();
+  const current = useRef<AbortController>(undefined);
+  useLayoutEffect(
+    () => () => {
+      current.current?.abort();
+      current.current = undefined;
+    },
+    [],
+  );
+
+  // A lost reply can leave a capture in flight. Keep the page visible but prevent further input.
+  const locked = notice === 'pending' || notice === 'closed' || notice === 'uncertain';
+  const disabled = loading || locked || notice === 'limit';
+  async function read() {
+    if (disabled || current.current || performance.now() >= expires) return;
+    const request = new AbortController();
+    current.current = request;
+    flushSync(() => {
+      remember('');
+      setNotice('pending');
+    });
+    if (current.current !== request) return;
+    const active = () => current.current === request && performance.now() < expires;
+    const timer = setTimeout(() => {
+      if (active()) setNotice('uncertain');
+      request.abort();
+    }, 45_000);
+    request.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    try {
+      const result = await call('POST /remote-browser', {
+        body: { action: 'interpret', control, focus, locale },
+        signal: request.signal,
+      });
+      if (!active() || request.signal.aborted) return;
+      const { status } = result;
+      if (status === 'interpreted' && typeof result.text === 'string' && result.text.trim()) {
+        remember(result.text.trim());
+        setNotice(undefined);
+      } else if (
+        status === 'noResult' ||
+        status === 'limit' ||
+        status === 'closed' ||
+        status === 'busy' ||
+        status === 'unavailable'
+      ) {
+        setNotice(status);
+      } else {
+        setNotice('uncertain');
+      }
+    } catch {
+      if (active()) setNotice('uncertain');
+    } finally {
+      clearTimeout(timer);
+      if (current.current === request) current.current = undefined;
+    }
+  }
+  const messages = {
+    pending: help.assist,
+    noResult: t.noResult,
+    uncertain: help.captureUncertain,
+    busy: help.busy,
+    unavailable: help.unavailable,
+    limit: help.limit,
+    closed: help.closed,
+  };
+  return (
+    <>
+      <section className="remote-help remote-reading">
+        <div className="remote-help-actions">
+          <p>{t.readingShare}</p>
+          <Button kind="main" disabled={disabled} onClick={() => void read()}>
+            {focus === 'love' ? t.readLove : t.readDaily}
+          </Button>
+        </div>
+        {notice ? <p role={notice === 'pending' ? 'status' : 'alert'}>{messages[notice]}</p> : null}
+        {answer ? (
+          <div role="status" className="reading-answer">
+            <strong>{t.readingResult}</strong>
+            <bdi>{answer}</bdi>
+          </div>
+        ) : null}
+      </section>
+      {children(locked, true)}
+    </>
+  );
+}

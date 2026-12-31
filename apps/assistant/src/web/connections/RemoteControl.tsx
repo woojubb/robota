@@ -2,13 +2,16 @@
 import {
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
+  type Ref,
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
 
+import { readingURL } from '../../shared/requested-site';
 import { REMOTE_MS, remoteAddress, viewerUrl } from '../../shared/remote-browser';
 import { usePlace, type IPlace } from '../app/address';
 import { useVisible } from '../app/browser';
@@ -16,6 +19,7 @@ import { useDesk } from '../app/desk';
 import { useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
 import { Button, Dialog } from '../ui';
+import { ReadingHelp, type TReading, type IReading } from './ReadingHelp';
 import { RemoteHelp } from './RemoteHelp';
 import './remote-control.css';
 
@@ -23,6 +27,7 @@ interface IRemote {
   url: URL;
   address: ReactNode;
   local: ReactNode;
+  reading?: TReading;
 }
 
 type TProblem = 'busy' | 'unavailable' | 'limit' | 'uncertain';
@@ -39,12 +44,14 @@ function Live({
   control,
   expires,
   origin,
+  reading,
   end,
 }: {
   viewer: string;
   control: string;
   expires: number;
   origin: string;
+  reading?: IReading;
   end: () => void;
 }) {
   const t = useWords(words).remote;
@@ -67,6 +74,18 @@ function Live({
       clearTimeout(timeout);
     };
   }, [expires]);
+
+  const viewerFrame = (paused: boolean, following: boolean) => (
+    <iframe
+      inert={paused}
+      data-following={following ? '' : undefined}
+      ref={frame}
+      title={t.viewer}
+      referrerPolicy="no-referrer"
+      sandbox="allow-scripts allow-same-origin"
+      onLoad={() => setLoading(false)}
+    />
+  );
   return (
     <div className="remote-live">
       <div className="remote-toolbar">
@@ -81,29 +100,31 @@ function Live({
           {t.end}
         </Button>
       </div>
-      <RemoteHelp control={control} loading={loading} expires={expires}>
-        {(paused, following) => (
-          <iframe
-            inert={paused}
-            data-following={following ? '' : undefined}
-            ref={frame}
-            title={t.viewer}
-            referrerPolicy="no-referrer"
-            sandbox="allow-scripts allow-same-origin"
-            onLoad={() => setLoading(false)}
-          />
-        )}
-      </RemoteHelp>
+      {reading ? (
+        <ReadingHelp {...reading} control={control} loading={loading} expires={expires}>
+          {viewerFrame}
+        </ReadingHelp>
+      ) : (
+        <RemoteHelp control={control} loading={loading} expires={expires}>
+          {viewerFrame}
+        </RemoteHelp>
+      )}
     </div>
   );
 }
 
-function Session({ url, address, local, close }: IRemote & { close: () => void }) {
+interface ISession extends IRemote {
+  launch: Ref<() => Promise<void>>;
+  close(answer?: string): void;
+}
+
+function Session({ url, address, local, reading, close, launch }: ISession) {
   const labels = useWords(words);
   const t = labels.remote;
   const { call } = useDesk();
   const [stage, setStage] = useState<TStage>('review');
   const active = useRef<string>(undefined);
+  const [answer, remember] = useState('');
 
   async function stop(control: string): Promise<boolean> {
     try {
@@ -134,7 +155,7 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
     // Keep the session identifier out of the next launch even if its stop response is lost.
     if (!(await stop(control))) setStage('uncertain');
     else if (after) setStage(after);
-    else close();
+    else close(answer);
   }
 
   async function start() {
@@ -172,6 +193,8 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
     }
   }
 
+  useImperativeHandle(launch, () => start);
+
   function dismiss() {
     if (active.current) void end();
     else if (stage !== 'stopping') close();
@@ -180,7 +203,12 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
   return (
     <Dialog title={t.title} onClose={dismiss}>
       {typeof stage === 'object' ? (
-        <Live {...stage} origin={url.origin} end={() => void end()} />
+        <Live
+          {...stage}
+          origin={url.origin}
+          end={() => void end()}
+          {...(reading ? { reading: { focus: reading, answer, remember } } : {})}
+        />
       ) : (
         <div className="visit-review remote-review">
           {address}
@@ -195,7 +223,7 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
                 <Button kind="main" onClick={() => void start()}>
                   {t.start}
                 </Button>
-                <Button onClick={close}>{labels.cancel}</Button>
+                <Button onClick={() => close()}>{labels.cancel}</Button>
               </div>
             </>
           ) : stage === 'starting' || stage === 'stopping' ? (
@@ -210,7 +238,7 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
               <p role="alert">{t[stage]}</p>
               <div className="actions">
                 {local}
-                <Button onClick={close}>{t.close}</Button>
+                <Button onClick={() => close()}>{t.close}</Button>
               </div>
             </>
           )}
@@ -220,14 +248,27 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
   );
 }
 
+interface IReview {
+  place: IPlace;
+  person: string;
+  url: string;
+  reading?: TReading;
+  answer?: string;
+}
+
 export function RemoteControl(props: IRemote) {
   const t = useWords(words).remote;
   const place = usePlace();
   const visible = useVisible();
   const { person } = useDesk();
-  const [review, setReview] = useState<{ place: IPlace; person: string; url: string }>();
+  const [review, setReview] = useState<IReview>();
+  const launch = useRef<() => Promise<void>>(null);
+  const { reading, url } = props;
   const opened =
-    review?.place === place && review.person === person && review.url === props.url.href;
+    review?.place === place &&
+    review.person === person &&
+    review.url === url.href &&
+    review.reading === reading;
   useEffect(() => {
     if (!review) return;
     if (!visible || !opened) {
@@ -238,19 +279,52 @@ export function RemoteControl(props: IRemote) {
     window.addEventListener('pagehide', hide);
     return () => window.removeEventListener('pagehide', hide);
   }, [review, visible, opened]);
-  if (!visible || !remoteAddress(props.url.href)) return null;
+  if (!visible || !remoteAddress(url.href) || (reading && url.href !== readingURL().href))
+    return null;
+  const prepare = () =>
+    setReview({ place, person, url: url.href, ...(reading ? { reading } : {}) });
   return (
     <>
-      <Button
-        aria-haspopup="dialog"
-        onClick={() => setReview({ place, person, url: props.url.href })}
-      >
-        {t.control}
-      </Button>
-      {opened ? (
+      {reading ? (
+        <div className="reading-launch">
+          <strong dir="ltr">
+            {url.hostname} · {url.searchParams.get('query')}
+          </strong>
+          <small>{t.readingNotice}</small>
+          <Button
+            kind="main"
+            aria-haspopup="dialog"
+            onClick={() => {
+              // The review is already visible on the card. Only this click may start a session,
+              // never mounting, restoring history or receiving another message.
+              if (opened && !review.answer) return;
+              flushSync(prepare);
+              void launch.current?.();
+            }}
+          >
+            {t.readingStart}
+          </Button>
+          {opened && review.answer ? (
+            <div className="reading-answer" role="status">
+              <strong>{t.readingResult}</strong>
+              <bdi>{review.answer}</bdi>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <Button aria-haspopup="dialog" onClick={prepare}>
+          {t.control}
+        </Button>
+      )}
+      {opened && !review.answer ? (
         <Session
           {...props}
-          close={() => setReview((current) => (current === review ? undefined : current))}
+          launch={launch}
+          close={(answer) =>
+            setReview((current) =>
+              current !== review ? current : answer ? { ...review, answer } : undefined,
+            )
+          }
         />
       ) : null}
     </>
