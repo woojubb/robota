@@ -7,6 +7,11 @@ import { fillDate, type IReadingMethods } from '../reading-form';
 
 afterEach(() => vi.restoreAllMocks());
 
+function required<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error('Missing fixture control');
+  return value;
+}
+
 function fixture() {
   const { window } = jsdom;
   const { document } = window;
@@ -33,8 +38,8 @@ function fixture() {
       <input type="checkbox" class="_remember">
       <button class="_resultBtn">\uc6b4\uc138 \ud655\uc778\ud558\uae30</button>
     </section>`;
-  const form = document.querySelector('section');
-  const trigger = form.querySelector('._dateCustomSelect ._trigger');
+  const form = required(document.querySelector('section'));
+  const trigger = required(form.querySelector('._dateCustomSelect ._trigger'));
   const lists = form.querySelectorAll('ul');
   const choice = [2004, 12, 31];
   function display() {
@@ -59,19 +64,21 @@ function fixture() {
   display();
   const clicks: string[] = [];
   const hook = { waiting: () => {}, before: () => {}, ignore: false };
-  form.addEventListener('click', (event: { target: typeof trigger; defaultPrevented: boolean }) => {
-    const link = event.target;
+  form.addEventListener('click', (event: { target: unknown; defaultPrevented: boolean }) => {
+    const link = required(
+      Array.from<typeof trigger>(form.querySelectorAll('a')).find((a) => a === event.target),
+    );
     if (!event.defaultPrevented) clicks.push('followed');
     if (link === trigger) {
       clicks.push('toggle');
-      form.querySelector('._root').toggleAttribute('hidden');
+      required(form.querySelector('._root')).toggleAttribute('hidden');
       trigger.setAttribute(
         'aria-expanded',
         String(trigger.getAttribute('aria-expanded') !== 'true'),
       );
     } else {
       clicks.push(link.textContent);
-      const index = Array.from(lists).indexOf(link.closest('ul'));
+      const index = Array.from(lists).indexOf(required(link.closest('ul')));
       if (index < 0 || hook.ignore) return;
       choice[index] = Number(link.textContent);
       choice[2] = Math.min(choice[2], new Date(Date.UTC(choice[0], choice[1], 0)).getUTCDate());
@@ -133,14 +140,14 @@ it.each([
 ])('leaves a changed form for the person (%s)', async (reason) => {
   const { form, trigger, lists, hook, clicks, fill, choice, display } = fixture();
   hook.before = () => {
-    if (reason === 'profile') form.querySelector('._label').textContent = 'Prior choice';
-    if (reason === 'remember') form.querySelector('input').checked = true;
-    if (reason === 'tab') form.querySelector('span').textContent = 'Another tab';
+    if (reason === 'profile') required(form.querySelector('._label')).textContent = 'Prior choice';
+    if (reason === 'remember') required(form.querySelector('input')).checked = true;
+    if (reason === 'tab') required(form.querySelector('span')).textContent = 'Another tab';
     if (reason === 'target') trigger.replaceWith(trigger.cloneNode(true));
-    if (reason === 'section') form.after(form.cloneNode(true));
+    if (reason === 'section') form.insertAdjacentHTML('afterend', form.outerHTML);
     if (reason === 'open') trigger.setAttribute('aria-expanded', 'true');
-    if (reason === 'list') lists[1].firstElementChild.remove();
-    if (reason === 'day') lists[2].firstElementChild.remove();
+    if (reason === 'list') required(lists[1].firstElementChild).remove();
+    if (reason === 'day') required(lists[2].firstElementChild).remove();
     if (reason === 'previous') {
       choice[0] = 2001;
       display();
@@ -169,7 +176,7 @@ it('verifies an explicit day change and accepts an empty trailing hash after the
 
 it('waits for the initial picker without selecting or navigating on an incomplete document', async () => {
   const { fill, lists, hook, clicks } = fixture();
-  const pending = lists[2].querySelector('[aria-selected="true"]');
+  const pending = required(lists[2].querySelector('[aria-selected="true"]'));
   pending.removeAttribute('aria-selected');
   hook.waiting = () => {
     expect(clicks).toEqual([]);
