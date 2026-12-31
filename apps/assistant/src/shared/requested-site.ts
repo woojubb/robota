@@ -57,8 +57,9 @@ export function readingDestination(text: string): URL | undefined {
 
 export const READING_CONTEXT_MS = 30 * 60_000;
 
-/** Only a complete date supplied on its own can be offered for a reviewed form. */
-export function readingDate(text: string): string | undefined {
+/** Ambiguous standalone replies need the same privacy as valid dates, without authorizing a value.
+ * Return null for a date-like answer and undefined for unrelated conversation. */
+export function readingDateInput(text: string): string | null | undefined {
   const date = text
     .trim()
     .normalize('NFKC')
@@ -68,7 +69,27 @@ export function readingDate(text: string): string | undefined {
   const fields = /^(\d{4})\ub144\s*(\d{1,2})\uc6d4\s*(\d{1,2})\uc77c$/u.exec(date);
   const numeric = /^(\d{4})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{1,2})$/u.exec(date);
   const parts = fields ? fields.slice(1) : numeric && [numeric[1], numeric[3], numeric[4]];
-  if (!parts) return;
+  if (!parts) {
+    if (/^\d{6,8}$/u.test(date) || /^\d{1,4}(?:[\s./-]+\d{1,4}){2}$/u.test(date)) return null;
+    if (/^\d{1,4}\s*\ub144\s*\d{1,2}\s*\uc6d4\s*\d{1,2}\s*\uc77c?$/u.test(date)) return null;
+    const words = date.replace(
+      /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/iu,
+      '#',
+    );
+    if (
+      words !== date &&
+      /^(?:#\.?[\s-]+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?[\s-]+#\.?)[,\s-]+\d{2,4}$/iu.test(
+        words,
+      )
+    )
+      return null;
+    return;
+  }
   const value = parts.map((part) => part.padStart(2, '0')).join('-');
-  return isDate(value) ? value : undefined;
+  return isDate(value) ? value : null;
+}
+
+/** Only a complete year-first calendar date can be offered for a reviewed form. */
+export function readingDate(text: string): string | undefined {
+  return readingDateInput(text) ?? undefined;
 }

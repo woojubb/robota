@@ -40,7 +40,7 @@ export function createInput(core: ICore, ports: IPorts, store: TStore) {
       cause: 'answer',
       turn: id,
       text: [
-        datePos ? voice.selectDate : voice.openReading,
+        datePos ? voice.selectDate : dates.length ? voice.checkDate : voice.openReading,
         voice[focus],
         voice.refreshReading,
       ].join(' '),

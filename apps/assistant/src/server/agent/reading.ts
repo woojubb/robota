@@ -3,7 +3,7 @@ import { siteRequest } from '@robota-sdk/agent-platform-robota/contract';
 import { LIMITS } from '../../shared/contract';
 import {
   READING_CONTEXT_MS,
-  readingDate,
+  readingDateInput,
   readingFocus,
   readingIntent,
 } from '../../shared/requested-site';
@@ -74,12 +74,12 @@ const recent = (at: number, now: number) => at <= now && now - at < READING_CONT
  * establishes the source, even if a previous answer claimed a visit or a refusal. */
 function priorReading(input: string, history: readonly IHistoryEntry[], now: number) {
   let focus = readingFocus(input);
-  const dates: { pos: number; date: string }[] = [];
+  const dates: { pos: number; date: string | null }[] = [];
   for (const entry of history.slice().reverse()) {
     if (entry.role !== 'user') continue;
     if (!recent(entry.at, now)) break;
-    const date = readingDate(entry.text);
-    if (entry.pos !== undefined && date) {
+    const date = readingDateInput(entry.text);
+    if (entry.pos !== undefined && date !== undefined) {
       dates.push({ pos: entry.pos, date });
       continue;
     }
@@ -94,8 +94,8 @@ export function guidedReading(input: IWaitingWords, thread: Pick<IThread, 'histo
   const { text, pos, at } = input;
   if (readingIntent(text) === 'handoff' && singleTask(text))
     return { focus: readingFocus(text), locale: language(text), dates: [], datePos: undefined };
-  const date = readingDate(text);
-  if ((!date && !retry(text)) || !recent(at, now)) return;
+  const date = readingDateInput(text);
+  if ((date === undefined && !retry(text)) || !recent(at, now)) return;
   // A clipped prior question could hide a second task or a change of mind.
   const history = thread.history({
     entries: 40,
@@ -106,12 +106,16 @@ export function guidedReading(input: IWaitingWords, thread: Pick<IThread, 'histo
   const prior = priorReading(text, history, now);
   if (prior?.source !== 'handoff' || !singleTask(prior.text)) return;
   // A numeric date has no language of its own.
-  const locale = language(date && !/\p{L}/u.test(text) ? prior.text : text);
-  const dates = date ? [{ pos, date }, ...prior.dates] : prior.dates;
+  const locale = language(date !== undefined && !/\p{L}/u.test(text) ? prior.text : text);
+  const dates = date !== undefined ? [{ pos, date }, ...prior.dates] : prior.dates;
   const [latest] = dates;
   // A correction replaces the prior date even if only manual entry is possible.
   const datePos =
-    latest && latest.date <= new Date(now).toISOString().slice(0, 10) ? latest.pos : undefined;
+    latest?.date &&
+    latest.date >= '1940-01-01' &&
+    latest.date <= new Date(now).toISOString().slice(0, 10)
+      ? latest.pos
+      : undefined;
   return { focus: prior.focus, locale, dates: dates.map((one) => one.pos), datePos };
 }
 

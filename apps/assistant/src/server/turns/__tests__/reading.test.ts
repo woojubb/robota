@@ -104,6 +104,37 @@ describe('a person requesting a reading from a specific site', () => {
     expect(answer?.output).not.toContain(ko.date);
   });
 
+  it.each([
+    '02/29/2000',
+    '20000229',
+    '01.02.03',
+    'Feb 29, 2000',
+    '2001-02-29',
+    '2000.03/01',
+    '2000\ub144 13\uc6d4 1\uc77c',
+  ])(
+    'keeps an ambiguous or invalid date in the guided exchange without using an older date (%s)',
+    async (answer) => {
+      const t = talk();
+      await t.say(ko.named);
+      await t.say('1999-01-01');
+      await t.say(answer);
+      const question = (await t.items()).at(-2);
+      t.s.restart();
+      await t.say(ko.delegate);
+      for (const reply of (await t.items()).slice(-3).filter((item) => item.who === 'assistant')) {
+        expect(reply.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
+        expect(reply.text).toContain('YYYY-MM-DD');
+      }
+      expect(t.seen.composed).toEqual([]);
+      expect(t.s.ports.thread.find([answer], 10).map((row) => row.pos)).not.toContain(
+        question?.pos,
+      );
+      await t.say('Unrelated question');
+      expect(JSON.stringify(t.seen.composed)).not.toContain(answer);
+    },
+  );
+
   it('offers manual entry after a future date and never reuses a superseded one', async () => {
     const t = talk();
     await t.say(ko.named);
