@@ -10,6 +10,13 @@ const THEMES = [
   'A kind gesture sets a warm tone for the day.',
   'An overlooked talent is worth a little attention.',
 ];
+const LOVE = [
+  'A sincere compliment could brighten a quiet moment together.',
+  'A shared joke might make a first conversation easier.',
+  'An unhurried walk could leave room for an honest conversation.',
+  'A favorite song might be a gentle way to show affection.',
+  'Asking about a small detail someone mentioned could bring you closer.',
+];
 const IDEAS = [
   'Send a friend a short note of thanks.',
   'Leave ten minutes free between plans.',
@@ -64,6 +71,7 @@ export function fortune(
       animal,
       forEntertainmentOnly: true,
       theme: THEMES[seed % THEMES.length],
+      love: LOVE[seed % LOVE.length],
       suggestion: IDEAS[seed % IDEAS.length],
       luckyColor: COLORS[seed % COLORS.length],
       luckyNumber: 1 + (seed % 99),

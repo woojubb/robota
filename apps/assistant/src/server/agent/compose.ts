@@ -22,6 +22,7 @@ import type { IAgent, IComposed, IHistoryEntry, IOwnWork, IPorts } from '../pers
 import { dated, moment } from './clock';
 import { ENTRIES_SHOWN, instructions, MEMORIES_CHARS } from './instructions';
 import { withheldNames } from './names';
+import { readingSource } from './reading';
 import { createRefs } from './refs';
 import { TOOL_NOTES } from './rules';
 
@@ -185,7 +186,6 @@ export function createCompose(
     const kind = KINDS[own?.kind ?? 'asked'];
     const profile = ports.profile.get();
     const { zone } = profile;
-    const searches = kind.web ? Math.max(0, Math.min(left, SEARCHES)) : 0;
     const input = !own ? words : own.kind === 'look' ? own.title : briefingInput(own, ports, zone);
     const refs = createRefs();
     const memories = ports.memory.forRun(input, MEMORIES_CHARS);
@@ -198,6 +198,10 @@ export function createCompose(
     const companionServices = own ? [] : ports.companions.forRun().filter(({ alias }) => selected.has(alias));
     const personal = own ? [] : ports.connections.personal().filter(({ name }) => selected.has(name));
     const external = !own && selected.size > 0;
+    const said = ports.thread.history(kind.history);
+    const reading = own || external ? 'local' : readingSource(input, said);
+    const canSearch = reading === 'lookup' || reading === 'local';
+    const searches = kind.web && canSearch ? Math.max(0, Math.min(left, SEARCHES)) : 0;
     const test = profile.browserHost === 'test';
     const browser = !own && !external && searches > 0 && (!test || profile.testBrowserAllowed);
     const browserVision = browser && asksForBrowserVision(input);
@@ -207,17 +211,16 @@ export function createCompose(
       !companionServices.some((service) => service.alias === name),
     );
     const all = ports.memory.views();
-    const said = ports.thread.history(kind.history);
     const withhold = () => {
       const last = new Map(all.map(({ name, at: spokenAt }) => [name, spokenAt]));
       const read = [input, ...[...memories, ...said].map(({ text }) => text)].join('\n');
       return withheldNames(profile, ports.memory.names(), (name) => last.get(name) ?? '', read);
     };
     const daily =
-      kind.web && !external
+      kind.web && !external && (reading === 'local' || searches > 0)
         ? {
             builtins: {
-              dailyFortune: true,
+              ...(reading === 'local' ? { dailyFortune: true } : {}),
               timeZone: zone,
               ...(searches > 0 ? { weather: true } : {}),
             },
@@ -231,6 +234,7 @@ export function createCompose(
         ...(at !== undefined && core.now() - at > AT_ONCE_MS ? { writtenAt: at } : {}),
         refs,
         web: searches > 0,
+        reading,
         browser,
         browserVision,
         ...daily,

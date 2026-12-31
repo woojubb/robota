@@ -2,7 +2,8 @@ import { isMicroUsdAmount, isTokenCount } from '@robota-sdk/agent-core';
 import { ExecutionError } from '@robota-sdk/agent-platform';
 
 import { browserDestination, browserView } from './browser-page.js';
-import { CREDENTIAL_QUERY, siteRequest } from './browser-search.js';
+import { siteRequest } from './contract/site-request.js';
+import { CREDENTIAL_QUERY } from './browser-search.js';
 import { browserAddress, checkedBrowserTargets } from './contract/browser.js';
 import { forecastTool, fortuneTool, observationTool } from './contract/daily.js';
 import { MAX_QUERY_CHARS, webLookupTools } from './contract/web.js';
@@ -139,7 +140,10 @@ export function createWebTools(
       ...(unstatedCharges !== undefined ? { webUnstatedCharges: unstatedCharges } : {}),
     });
   };
-  const siteOnly = publicOnly && !!siteRequest(options.currentInput ?? '');
+  const requestedSite = !!siteRequest(options.currentInput ?? '');
+  const siteOnly = publicOnly && requestedSite;
+  // A local reading cannot answer a site request, even when the browser is unavailable.
+  const fortuneZone = requestedSite ? undefined : options.fortuneZone;
   const use: IWebUse = structuredClone(
     options.use ?? { searches: 0, pages: 0, refused: 0, found: [] },
   );
@@ -422,7 +426,7 @@ export function createWebTools(
     ...(access ? webLookupTools({ ...bounds, browser: !!browser, projectWeb: !!projectWeb }) : []),
     ...(observation && weatherLimit > 0 ? [observationTool] : []),
     ...(forecast && weatherLimit > 0 ? [forecastTool] : []),
-    ...(options.fortuneZone ? [fortuneTool] : []),
+    ...(fortuneZone ? [fortuneTool] : []),
   ].filter(({ name }) => !siteOnly || name !== WEB_SEARCH);
   return {
     // Honor calls requested together, then close lookup tools for the rest of this run.
@@ -454,7 +458,7 @@ export function createWebTools(
       if (name === READ_PAGE || BROWSER_TOOL_NAMES.includes(name)) return read(name, args, signal);
       if (name === WEATHER_FORECAST || name === WEATHER_OBSERVATION)
         return weather(name, args, signal);
-      if (name === DAILY_FORTUNE && options.fortuneZone) return fortune(args, options.fortuneZone);
+      if (name === DAILY_FORTUNE && fortuneZone) return fortune(args, fortuneZone);
       return failed('Tool is not available.');
     },
   };
