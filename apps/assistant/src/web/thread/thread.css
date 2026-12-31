@@ -1,7 +1,6 @@
-/* The conversation. What was stands on a solid line, the box at "now", and a dashed line leads on. */
+/* Timestamps share a column on wide screens and move above messages on small ones. */
 .conversation {
-  --rail: 6.125rem;
-  --line-at: calc(var(--rail) - 1.625rem);
+  --time-width: 4.375rem;
   --thread-width: 50rem;
   --first-line: calc(var(--text-body) * 1.6);
   display: flex;
@@ -10,7 +9,6 @@
 }
 .line,
 .now {
-  /* Both give the same room to a scroll bar, so that the line goes on straight from one to the other. */
   position: relative;
   scrollbar-gutter: stable both-edges;
   scrollbar-width: thin;
@@ -41,71 +39,25 @@
   list-style: none;
 }
 
-/* One thing on the line: its time, its point, and what was said. */
 .at,
 .day,
 .turn,
 .earlier {
   position: relative;
-  padding: 0.875rem 0 0.875rem var(--rail);
-}
-.at::before,
-.day::before,
-.turn::before,
-.now::before,
-.next::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--line-at);
-  border-left: 1px solid var(--line);
+  padding: 0.875rem 0 0.875rem var(--time-width);
 }
 .time {
   position: absolute;
   top: 0.875rem;
   left: 0;
-  width: calc(var(--line-at) - 1.25rem);
+  width: var(--time-width);
   color: var(--ink-soft);
   font-size: var(--text-note);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   line-height: var(--first-line);
-  text-align: right;
+  text-align: center;
   white-space: nowrap;
-}
-.time::after,
-.turn::after {
-  content: '';
-  position: absolute;
-  top: calc(var(--first-line) / 2 - 0.25rem);
-  right: -1.5rem;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--line);
-  box-shadow: 0 0 0 2px var(--paper);
-}
-.at[data-assistant] > .time::after {
-  content: none;
-}
-.time .icon {
-  position: absolute;
-  top: calc(var(--first-line) / 2 - 0.875rem);
-  right: -2.125rem;
-  width: 1.75rem;
-  height: 1.75rem;
-  padding: 0.3rem;
-  color: var(--pd-link);
-  background: var(--sunk);
-  border: 1px solid color-mix(in srgb, var(--action) 25%, var(--sunk));
-  border-radius: 50%;
-  box-shadow: 0 0 0 3px var(--paper);
-}
-.at[data-asks] .time .icon {
-  color: var(--now);
-  background: var(--now-tint);
-  border-color: var(--now-rule);
 }
 .at:has(.mine) > .time {
   top: 1.0625rem;
@@ -113,9 +65,6 @@
 .at[data-asks] > .time {
   color: var(--now);
   font-weight: 600;
-}
-.at[data-asks] > .time::after {
-  background: var(--now-dot);
 }
 /* Where the address led: the ground shows it for a moment. */
 .at[data-found] {
@@ -351,7 +300,6 @@
   gap: 0.625rem 0.75rem;
   color: var(--ink-soft);
 }
-/* As high as a line of text, so that the point stands at the first line with and without it. */
 .turn .pd-action {
   margin-block: calc((var(--first-line) - var(--pd-target)) / 2);
 }
@@ -359,20 +307,11 @@
   margin-left: -0.5rem;
   padding-inline: 0.5rem;
 }
-.turn::after {
-  top: calc(0.5625rem + var(--first-line) / 2 - 0.25rem);
-  right: auto;
-  left: calc(var(--line-at) - 3px);
-}
-.turn[data-state='working']::after {
-  background: var(--action);
-  box-shadow: 0 0 0 4px var(--sunk);
+.turn[data-state='working'] {
+  color: var(--pd-link);
 }
 .turn[data-state='failed'] {
   color: var(--ink);
-}
-.turn[data-state='failed']::after {
-  background: var(--danger);
 }
 .turn > p {
   max-width: 34rem;
@@ -476,31 +415,7 @@
   position: relative;
   max-width: var(--thread-width);
   margin-inline: auto;
-  padding: 1rem 1.125rem max(0.625rem, env(safe-area-inset-bottom)) var(--rail);
-}
-.now > div::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: var(--line-at);
-  height: 3rem;
-  border-left: 1px solid var(--line);
-}
-.now::before {
-  content: none;
-}
-.now .time {
-  top: 2.125rem;
-  color: var(--now);
-  font-weight: 600;
-}
-.now .time::after {
-  top: calc(var(--first-line) / 2 - 0.375rem);
-  right: -1.625rem;
-  width: 0.75rem;
-  height: 0.75rem;
-  background: var(--now-dot);
-  box-shadow: 0 0 0 4px var(--now-tint);
+  padding: 1rem 1.125rem max(0.625rem, env(safe-area-inset-bottom));
 }
 .writing {
   display: flex;
@@ -573,17 +488,12 @@
   font-weight: 500;
 }
 .next {
-  position: static;
   display: flex;
   align-items: center;
   min-height: var(--pd-target-sm);
   margin-top: 0.125rem;
   color: var(--ink-soft);
   font-size: var(--text-note);
-}
-.next::before {
-  top: 3.625rem;
-  border-left-style: dashed;
 }
 .next a {
   display: inline-flex;
@@ -620,14 +530,13 @@
 }
 @media (max-width: 700px) {
   .conversation {
-    --rail: 2.625rem;
-    --line-at: 1.125rem;
+    --time-width: 0.875rem;
     --text-body: 1rem;
     font-size: var(--text-body);
   }
   .line > div,
   .now > div {
-    padding-right: 0.875rem;
+    padding-inline-end: 0.875rem;
   }
   .at > .time {
     position: relative;
@@ -643,46 +552,24 @@
     position: absolute;
     top: 0.5rem;
     right: 0;
-    left: var(--rail);
+    left: var(--time-width);
     text-align: right;
   }
-  .at:has(.mine) {
+  .at:has(.mine):has(> .time) {
     padding-top: 1.75rem;
+  }
+  .at:has(.mine) {
     align-items: flex-start;
     gap: 0;
   }
-  .at:has(.mine) .time:empty {
-    display: none;
-  }
-  .at:has(.mine) .time::after {
-    top: 1.875rem;
-    left: -1.75rem;
-  }
-  .time .icon {
-    left: -2.375rem;
-    top: -0.125rem;
-  }
-  .now .time {
-    top: 2rem;
-    width: var(--line-at);
-    color: transparent;
-  }
-  .now .time::after {
-    right: -0.375rem;
+  .now > div {
+    padding-inline-start: 0.875rem;
   }
   .writing {
     padding: 0.375rem 0.375rem 0.375rem 0.875rem;
   }
   .starters {
     gap: 0.375rem;
-  }
-  .conversation:has(.welcome) .now > div {
-    padding-inline-start: 0.875rem;
-  }
-  .conversation:has(.welcome) .now .time,
-  .conversation:has(.welcome) .next::before,
-  .conversation:has(.welcome) .now > div::before {
-    display: none;
   }
   .starters button {
     padding-inline: 0.5rem;

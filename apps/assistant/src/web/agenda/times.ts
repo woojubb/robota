@@ -1,25 +1,13 @@
 /** When something is and how often, said as on the person's own days. */
-import { useEffect, useState } from 'react';
-
 import type { IEntryView, IRepeat, TLocale } from '../../shared/contract';
+import { useNow } from '../app/browser';
 import { useDesk } from '../app/desk';
 import { clock, dateOf, daysUntil, longTime } from '../app/times';
 import { fill, useLocale, useWords } from '../app/words';
 import { words } from '../messages/agenda';
 
-const MINUTE_MS = 60_000;
 const DAYS_A_WEEK = 7;
 const [HOUR, DAY] = [60, 1_440];
-
-/** The time now, again every minute, so that an open page moves on with the day. */
-export function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), MINUTE_MS);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
 
 /** A date and a time as the wall clock of a zone shows them, ready for a form. */
 export interface IWall {

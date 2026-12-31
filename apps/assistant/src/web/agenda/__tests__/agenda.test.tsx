@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { IEntryView } from '../../../shared/contract';
+import { standInBrowser } from '../../app/__tests__/browser';
+import { Shell } from '../../app/Shell';
 import { renderOnDesk } from '../../dev/render';
 import { NOW, sampleEntries } from '../../dev/sample-desk';
-import { AgendaPanel, AgendaScreen } from '..';
+import { words } from '../../messages/thread';
+import { AgendaScreen } from '..';
 
 const entries = sampleEntries('en');
 const groups = () =>
@@ -121,9 +124,22 @@ describe('the agenda', () => {
 });
 
 describe('the agenda beside the conversation', () => {
+  let browser: ReturnType<typeof standInBrowser>;
+  const next = { title: entries.briefing.title, at: '2026-12-20T08:00:00+09:00' };
+  const reminder = () => screen.queryByRole('link', { name: /^Next /u });
+
+  beforeEach(() => {
+    browser = standInBrowser();
+    history.replaceState(null, '', '/app');
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('shows the next ones with their day, and a repeating one with its own', () => {
-    renderOnDesk(<AgendaPanel />);
-    expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+    renderOnDesk(<Shell />);
+    const agenda = within(screen.getByRole('region', { name: 'Agenda' }));
+    expect(agenda.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
       '9:00Call the clinicToday',
       '8:00Morning briefingDaily',
       '9:00Gather the tax papersTomorrow',
@@ -131,6 +147,44 @@ describe('the agenda beside the conversation', () => {
       '19:00YogaEvery Thu',
       '10:00Compare insurance renewals and tell meDecember 31',
     ]);
-    expect(screen.getByRole('link', { name: 'Show all' }).getAttribute('href')).toBe('/app/agenda');
+    expect(agenda.getByRole('link', { name: 'Show all' }).getAttribute('href')).toBe('/app/agenda');
+  });
+
+  it('restores the reminder whenever the matching occurrence is no longer shown', () => {
+    const { update } = renderOnDesk(<Shell />, { next });
+    expect(screen.getByRole('button', { name: next.title })).toBeTruthy();
+    expect(reminder()).toBeNull();
+    act(() => browser.width('narrow'));
+    expect(reminder()?.textContent).toContain(next.title);
+    act(() => browser.width('wide'));
+    expect(reminder()).toBeNull();
+
+    const late = Array.from({ length: 6 }, (_, index) => ({ ...entries.left, id: String(index) }));
+    update({ entries: [...late, entries.briefing] });
+    expect(screen.queryByRole('button', { name: next.title })).toBeNull();
+    expect(reminder()?.textContent).toContain(next.title);
+    update({ entries: [...late.slice(1), entries.briefing] });
+    expect(reminder()).toBeNull();
+  });
+
+  it('keeps a changed title, a different instant and the empty state in the conversation', () => {
+    const { update } = renderOnDesk(<Shell />, { next });
+    update({ entries: [{ ...entries.briefing, title: 'Edited' }] });
+    expect(reminder()?.textContent).toContain(next.title);
+    update({ entries: [{ ...entries.briefing, at: '2026-12-20T08:00:10+09:00' }] });
+    expect(reminder()?.textContent).toContain(next.title);
+    update({ next: undefined });
+    expect(screen.getByText(words.en.noNext)).toBeTruthy();
+  });
+
+  it('matches a postponed occurrence only at the time actually displayed', () => {
+    const entry = { ...entries.left, at: '2026-12-19T00:00:00Z', speaksAt: '2026-12-19T01:20:00Z' };
+    const { update } = renderOnDesk(<Shell />, {
+      entries: [entry],
+      next: { title: entry.title, at: entry.at },
+    });
+    expect(reminder()?.textContent).toContain(entry.title);
+    update({ next: { title: entry.title, at: entry.speaksAt } });
+    expect(reminder()).toBeNull();
   });
 });

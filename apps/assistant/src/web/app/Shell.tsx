@@ -3,6 +3,7 @@ import { ProductMark } from '@robota-sdk/product-design';
 import { useEffect, useRef, type MouseEvent } from 'react';
 
 import { AgendaPanel, AgendaScreen } from '../agenda';
+import { useAgendaPanel, type TAgendaPanel } from '../agenda/panel';
 import { MemoryPanel, MemoryScreen } from '../memory';
 import { words } from '../messages/app';
 import { SettingsScreen } from '../settings';
@@ -13,7 +14,7 @@ import { Announcer } from './Announcer';
 import './app.css';
 import { Icon } from '../ui';
 import { dateOf, longDate } from './times';
-import { useNow, useWide } from './browser';
+import { useWide } from './browser';
 import { useDesk } from './desk';
 import { fill, useLocale, useWords } from './words';
 import { ZoneOffer } from './ZoneOffer';
@@ -57,10 +58,10 @@ function Head({ screen }: { screen: TScreen }) {
   );
 }
 
-function ScreenTitle({ screen }: { screen: TScreen }) {
+function ScreenTitle({ screen, now }: { screen: TScreen; now: number }) {
   const t = useWords(words);
   const { profile } = useDesk();
-  const date = dateOf(useNow(), profile.zone);
+  const date = dateOf(now, profile.zone);
   const locale = useLocale();
   return (
     <div className="screen-title">
@@ -84,11 +85,11 @@ const OTHER_SCREENS = {
 } as const;
 
 /** What already stands in the middle is not shown beside it once more. */
-function Beside({ screen }: { screen: TScreen }) {
+function Beside({ screen, panel }: { screen: TScreen; panel: TAgendaPanel }) {
   const t = useWords(words);
   return (
     <aside className="beside" aria-label={t.beside}>
-      {screen === 'agenda' ? null : <AgendaPanel />}
+      {screen === 'agenda' ? null : <AgendaPanel panel={panel} />}
       {screen === 'memory' ? null : <MemoryPanel />}
     </aside>
   );
@@ -99,6 +100,7 @@ export function Shell() {
   const { screen } = usePlace();
   const { offline, unread } = useDesk();
   const wide = useWide();
+  const panel = useAgendaPanel(wide && screen !== 'agenda');
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
   useTitle(screen, unread);
@@ -116,14 +118,14 @@ export function Shell() {
       ) : null}
       <Head screen={screen} />
       <main ref={main} tabIndex={-1} aria-label={t[screen]}>
-        <ScreenTitle screen={screen} />
+        <ScreenTitle screen={screen} now={panel.times.now} />
         <div role="status" className="offline">
           {offline ? <p className="pd-notice">{t.offline}</p> : null}
         </div>
         <ZoneOffer />
         {/* Kept while another screen is open, with what was loaded and where one was reading. */}
         <div className="screen" hidden={screen !== 'talk'}>
-          <Conversation />
+          <Conversation now={panel.times.now} nextInPanel={panel.showsNext} />
         </div>
         {Other ? (
           <div className="screen other" key={screen}>
@@ -131,7 +133,7 @@ export function Shell() {
           </div>
         ) : null}
       </main>
-      {wide ? <Beside screen={screen} /> : null}
+      {wide ? <Beside screen={screen} panel={panel} /> : null}
       <Announcer />
     </div>
   );

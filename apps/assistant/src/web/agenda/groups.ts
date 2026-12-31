@@ -6,6 +6,8 @@ const DAY_MS = 86_400_000;
 
 export interface IPlaced {
   entry: IEntryView;
+  /** Keep the exact instant even when two occurrences share a wall clock time. */
+  at?: string;
   /** When the assistant comes to it next; none for a task without a date. */
   wall?: IWall;
 }
@@ -24,7 +26,7 @@ export function nextMoment(entry: IEntryView, now: number): string | undefined {
 
 function place(entry: IEntryView, now: number, zone: string): IPlaced {
   const at = nextMoment(entry, now) ?? entry.at;
-  if (at) return { entry, wall: wallOf(at, zone) };
+  if (at) return { entry, at, wall: wallOf(at, zone) };
   return entry.date ? { entry, wall: { date: entry.date, time: entry.time ?? '' } } : { entry };
 }
 

@@ -17,6 +17,7 @@ import type {
 } from '../../shared/contract';
 import { ActionCard } from '../actions';
 import { AgendaPanel, AgendaScreen, EntryCard, EntryDialog } from '../agenda';
+import { useAgendaPanel } from '../agenda/panel';
 import { MemoryPanel, MemoryScreen } from '../memory';
 import { PushCard } from '../push';
 import { SettingsScreen } from '../settings';
@@ -78,17 +79,7 @@ const SHOWN: Record<string, () => ReactNode> = {
   agenda: () => <AgendaScreen />,
   memory: () => <MemoryScreen />,
   settings: () => <SettingsScreen />,
-  panels: () => (
-    <div className="dev-desk">
-      <main>
-        <AgendaScreen />
-      </main>
-      <aside>
-        <AgendaPanel />
-        <MemoryPanel />
-      </aside>
-    </div>
-  ),
+  panels: () => <Panels />,
   entries: () => (
     <Cards>
       <EntryCard card={{ kind: 'entry', entry: entries.tax }} />
@@ -134,6 +125,21 @@ const SHOWN: Record<string, () => ReactNode> = {
     </Cards>
   ),
 };
+
+function Panels() {
+  const panel = useAgendaPanel(true);
+  return (
+    <div className="dev-desk">
+      <main>
+        <AgendaScreen />
+      </main>
+      <aside>
+        <AgendaPanel panel={panel} />
+        <MemoryPanel />
+      </aside>
+    </div>
+  );
+}
 
 function Cards({ children }: { children: ReactNode }) {
   return <div className="dev-cards">{children}</div>;

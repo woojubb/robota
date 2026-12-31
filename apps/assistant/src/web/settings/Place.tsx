@@ -3,8 +3,9 @@ import { hereZone, placeOf, zonesByRegion } from '@robota-sdk/service-kit/web';
 import { useMemo } from 'react';
 
 import { LOCALES, type TLocale } from '../../shared/contract';
+import { wallOf } from '../agenda/times';
+import { useNow } from '../app/browser';
 import { clock, longTime } from '../app/times';
-import { useNow, wallOf } from '../agenda/times';
 import { fill, useLocale, useWords } from '../app/words';
 import { words } from '../messages/settings';
 import { Button } from '../ui';
