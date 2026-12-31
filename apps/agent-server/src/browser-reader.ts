@@ -1,5 +1,5 @@
 /** Public GETs run here. The isolated Chromium process receives a closed set of resources and no keys. */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { IEgressDeps } from '@robota-sdk/agent-core/node';
 import type { IBrowserPage, TBrowserReader } from '@robota-sdk/agent-platform-robota';
 import {
@@ -10,6 +10,7 @@ import {
 } from '@robota-sdk/agent-platform-robota/contract';
 import { Parser } from 'htmlparser2';
 
+import { BROWSER_SCOPE, MANAGED_RENDER, MAX_RENDER_BYTES, TEST_RENDER } from './browser-protocol.js';
 import { bodyOf } from './response-body.js';
 import { browserHtml, publicPages, Refused } from './web-page.js';
 
@@ -18,7 +19,6 @@ const CANDIDATES = 32;
 const ASSET_BYTES = 384_000;
 const JS = ['text/javascript', 'application/javascript'];
 const IMAGES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'];
-const RENDER = 'http://browser-render.internal';
 
 interface IResource {
   url: URL;
@@ -121,14 +121,18 @@ export function browserReader(
   send = fetch,
   host: 'managed' | 'test' = 'managed',
 ): TBrowserReader {
-  const render = RENDER + (host === 'test' ? '/test/render' : '/render');
+  const render = host === 'test' ? TEST_RENDER : MANAGED_RENDER;
   const read = publicPages(deps);
-  async function dispatch(body: string, bounded: AbortSignal): Promise<unknown> {
+  async function dispatch(scope: string, body: string, bounded: AbortSignal): Promise<unknown> {
     bounded.throwIfAborted();
     try {
       const answer = await send(render, {
         method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/json',
+          [BROWSER_SCOPE]: scope,
+        },
         redirect: 'error',
         body,
         signal: bounded,
@@ -147,7 +151,11 @@ export function browserReader(
     }
   }
 
-  const open: TBrowserReader = async (url, { signal, offset, withhold, interactive }) => {
+  async function open(
+    scope: string,
+    url: URL,
+    { signal, offset, withhold, interactive }: Parameters<TBrowserReader>[1],
+  ): ReturnType<TBrowserReader> {
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(40_000)]);
     const allow = (target: URL) =>
       target.origin === url.origin && !!browserAddress(target.href, withhold);
@@ -192,19 +200,20 @@ export function browserReader(
         assets: parts.filter((part) => !JS.includes(part.contentType)),
         ...(scriptAssets.length ? { scriptAssets } : {}),
       });
-      if (Buffer.byteLength(body) > 12 * 1024 * 1024) throw new Refused('too-large');
-      const value = await dispatch(body, bounded);
+      if (Buffer.byteLength(body) > MAX_RENDER_BYTES) throw new Refused('too-large');
+      const value = await dispatch(scope, body, bounded);
       const page = checked(value, at.href);
-      return interactive ? attach(page, value, withhold) : page;
+      return interactive ? attach(scope, page, value, withhold) : page;
     } catch (error) {
       signal.throwIfAborted();
       return { refused: error instanceof Refused ? error.refusal : 'unreachable' };
     }
-  };
+  }
 
   // Only this per-view closure holds the one-use server capability. Neither model arguments
   // nor persisted navigation state can select a different tab.
   async function attach(
+    scope: string,
     page: IBrowserPage,
     value: unknown,
     withhold?: readonly string[],
@@ -216,7 +225,7 @@ export function browserReader(
     const drop = async () => {
       // Renderer expiry also protects a cancelled run or a lost release response.
       try {
-        await dispatch(JSON.stringify({ release: handle }), AbortSignal.timeout(1500));
+        await dispatch(scope, JSON.stringify({ release: handle }), AbortSignal.timeout(1500));
       } catch {
         return;
       }
@@ -241,7 +250,7 @@ export function browserReader(
         consumed = true;
         try {
           const bounded = AbortSignal.any([signal, AbortSignal.timeout(40_000)]);
-          const result = await dispatch(JSON.stringify({ click: { handle, x, y } }), bounded);
+          const result = await dispatch(scope, JSON.stringify({ click: { handle, x, y } }), bounded);
           bounded.throwIfAborted();
           if (result && typeof result === 'object' && 'follow' in result) {
             const address = result.follow;
@@ -257,10 +266,10 @@ export function browserReader(
               return { refused: 'not-allowed' };
             // The isolated renderer never handles live navigation. Reapply the full public
             // reader policy including robots, pinned addresses and every redirect.
-            return await open(to, { offset: 0, signal: bounded, withhold, interactive: true });
+            return await open(scope, to, { offset: 0, signal: bounded, withhold, interactive: true });
           }
           if (target.kind !== 'button') return { refused: 'not-allowed' };
-          return attach(checked(result, previous.href), result, withhold);
+          return attach(scope, checked(result, previous.href), result, withhold);
         } catch (error) {
           await drop();
           signal.throwIfAborted();
@@ -270,5 +279,6 @@ export function browserReader(
     };
     return page;
   }
-  return open;
+  // The reader is shared across runs. Only a fresh root read can allocate placement.
+  return (url, options) => open(randomBytes(32).toString('hex'), url, options);
 }

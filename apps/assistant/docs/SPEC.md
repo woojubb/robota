@@ -32,7 +32,8 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   and identifies what it could not verify. Leave ordinary conversation and private tasks local to the
   conversation, and respect requests to skip web access.
 - The person alone chooses where public pages render for new runs. The managed service is the default.
-  A test renderer requires explicit account eligibility. Keep each run on its chosen host, including
+  A test renderer requires a server grant and a signed-in account in the configured audience.
+  Each public browser task has its own container. Keep each run on its chosen host, including
   retries. Loss of access disables new browser actions without redirecting them to another host.
   This choice grants no access to a sign-in tab, model credentials or the conversation.
 - During a direct chat with web access, the agent can open a public page, follow a visible same-site

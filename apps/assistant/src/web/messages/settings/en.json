@@ -47,8 +47,8 @@
     "managed": "Cloudflare · Production",
     "test": "Linux · Test",
     "scope": "Applies to new browser tasks. Model calls and private sign-in tabs stay on their current services.",
-    "notice": "Choosing Linux sends public page addresses, content, resources and clicks to the operator’s test server. If it stops responding, Desk won’t switch servers automatically.",
-    "restricted": "Only approved accounts can use the Linux test server.",
+    "notice": "Each browser task gets its own container. Choosing Linux sends public page addresses, content, resources and clicks to the operator’s test server. If it’s busy or offline, Desk won’t switch servers automatically.",
+    "restricted": "The Linux test server is unavailable for this account.",
     "paused": "This account has lost test access. Public browsing is paused. Choose Cloudflare to resume."
   },
   "mine": {

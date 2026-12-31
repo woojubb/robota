@@ -1,0 +1,25 @@
+[Unit]
+Description=One disposable Desk browser per connection
+After=docker.service
+Requires=docker.service
+
+[Service]
+DynamicUser=yes
+SupplementaryGroups=docker
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+RuntimeMaxSec=195
+TimeoutStopSec=5
+ExecStart=/usr/bin/docker run --rm --pull=never --interactive \
+    --label robota.desk.isolated=1 --log-driver=none \
+    --user 1000:1000 --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges:true --pids-limit 384 --cpus 1 \
+    --memory 1280m --memory-swap 1280m \
+    --tmpfs /tmp:rw,size=512m,mode=1777,nosuid,nodev \
+    --env ROBOTA_RENDERER_STDIO=1 robota-desk-renderer:isolated

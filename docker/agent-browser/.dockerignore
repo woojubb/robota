@@ -4,4 +4,5 @@
 !render.mjs
 !sessions.mjs
 !smoke.mjs
+!stdio-smoke.mjs
 !click-smoke.mjs

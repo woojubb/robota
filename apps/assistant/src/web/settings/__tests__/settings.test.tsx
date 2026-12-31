@@ -43,7 +43,7 @@ afterEach(() => {
 describe('the browser server', () => {
   const t = words.en.browser;
 
-  it('keeps test rendering unavailable to an ordinary account', () => {
+  it('disables test rendering when the server does not offer it', () => {
     open();
     expect(screen.getByText(t.restricted)).toBeTruthy();
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: t.server }).disabled).toBe(true);

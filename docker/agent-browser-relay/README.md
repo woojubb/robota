@@ -8,19 +8,34 @@ credentials stay on their existing paths.
 
 ## Isolate the browser
 
-The [renderer](../agent-browser/server.mjs) has no network, no host bind mounts and
-no credentials. Its only connection is a local Unix socket shared with the relay.
-Keep one renderer per stack because an interactive handle belongs to that process.
-Restarting it discards all retained pages. The relay checks one bearer value, accepts
-only JSON `POST /render` requests and forwards the body through the socket. It has
-an internal network shared only with the tunnel client. Only the client has an
-outbound network. No service publishes a port.
+The trusted executor generates a fresh 32-byte scope for every root read. The
+private entry forwards a JSON object with exactly `scope` and `request`. The relay
+authenticates `POST /render`, consumes the scope and forwards just the checked
+request. One new open gets one private connection. A click or release must match
+both the scope and its current one-use handle. A checked link can open a fresh
+document after the previous one has closed. A stale connection cannot resume a tab.
 
-Use a Linux Docker engine with local tmpfs volumes and Compose 2.20.2 or newer.
-The renderer is limited to one CPU and 3 GiB. Keep the two sibling build contexts
+Each accepted Unix connection starts one [renderer](../agent-browser/server.mjs)
+via a fixed systemd service. Only its standard streams connect it to the relay.
+The container gets no network, host mounts, credentials or host commands.
+The relay has a read-only mount of the activation directory and no access to
+the Docker API. Only the tunnel client has an outbound network. No service
+publishes a port. The host unit runs a fixed Docker command with daemon access.
+Keep both units root-owned and restrict access to the socket to the relay UID.
+
+The relay and socket admit up to ten concurrent views. An extra open is refused
+while full. Each container has one CPU, 1,280 MiB of memory, a limit of 384 processes
+and threads, a temporary writable
+directory and a read-only root. Allow 12.5 GiB for all ten plus the relay, host
+and other services. A finished view closes its connection. Idle handles expire
+after 45 seconds. The disposable process has a three-minute maximum lifetime.
+This bounds abandonment after a relay crash. Neither users nor tasks share
+a browser container, even if they open the same URL.
+
+Use Linux with systemd, a local Docker engine, and Compose 2.20.2 or newer.
+The units assume /usr/bin/docker, the docker group and a relay mapped to host
+UID 1000. Check these before installation. Keep the two sibling build contexts
 `agent-browser` and `agent-browser-relay` together. Each includes an allowlist.
-Build the renderer again when its sources or base image change. Updating the relay
-alone does not require interrupting a running browser.
 
 ## Prepare an operator-controlled connection
 
@@ -58,13 +73,21 @@ Run the following from this directory on the Linux host after setting the direct
 variable and provisioning the files.
 
 ```sh
+docker build --tag robota-desk-renderer:isolated ../agent-browser
+sudo systemd-analyze verify "$PWD/robota-desk-browser.socket" "$PWD/robota-desk-browser@.service"
+sudo install -o root -g root -m 0644 robota-desk-browser.socket robota-desk-browser@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now robota-desk-browser.socket
 docker compose -p desk-render-test config --quiet
 docker compose -p desk-render-test up -d --build --wait
 docker compose -p desk-render-test exec -T relay node --input-type=module < smoke.mjs
 ```
 
-The smoke test runs a synthetic page through the relay and browser. It checks
-authentication, a changed capture, a click, replay refusal and release. Separately
+The smoke test runs two independent synthetic pages and checks authentication,
+cross-task denial, changed captures, clicks, replay refusal and release.
+On a free host, verify the full limit and refusal of the next task with
+`docker compose -p desk-render-test exec -T -e SMOKE_COUNT=10 relay node --input-type=module < smoke.mjs`.
+Check that `docker ps --filter label=robota.desk.isolated=1` empties afterwards. Separately
 verify a request without authorization is refused at the HTTPS hostname and a
 synthetic document works through the gateway before enabling the test account.
 For development, `node --test relay.test.mjs` runs the transport checks locally with
@@ -72,14 +95,22 @@ an ephemeral socket and no credentials.
 
 ## Maintenance
 
-Disable new test selections before maintenance and let active runs finish. An
+Before replacing a shared deployment, disable new test selections and let active
+runs finish. Install and test the isolated service first. Replace the relay, remove
+the old shared renderer and deliver the matching scoped gateway and executor before
+enabling account selection. Old unscoped calls fail closed. Roll back by disabling
+the test audience and restoring a known-good scoped release. Never put an unscoped
+renderer behind an enabled public selection.
+
+Disable new selections before maintenance and let active runs finish. An
 unavailable or expired session must stop. Never retry a click against a different
 host. To replace only the relay, use
 `docker compose -p desk-render-test up -d --build --no-deps relay`. For a credential
 rotation, replace the file, update its matching gateway secret and recreate the
 affected service so the mount and process both see the new value. Repeat the
 checks before restoring access. To stop the stack, use
-`docker compose -p desk-render-test down`. Remove the dedicated route and revoke
+`docker compose -p desk-render-test down`, then
+`sudo systemctl disable --now robota-desk-browser.socket` after running services exit. Remove the dedicated route and revoke
 its credentials when retiring it permanently.
 
 ## Use a private HTTP service
@@ -97,7 +128,7 @@ lowercase hexadecimal SHA-256 of the exact bytes of `Bearer ` followed by the
 43-character relay token, without a newline. Disable preview URLs, request logging
 and tracing. Use a separate HTTPS origin. No request may supply a destination.
 
-## Connect a test account
+## Connect Desk accounts
 
 1. Install the updated platform, including the executor, before enabling Desk.
    Set the platform's `TEST_BROWSER_ORIGIN` to the canonical HTTPS origin without
@@ -106,10 +137,11 @@ and tracing. Use a separate HTTPS origin. No request may supply a destination.
    `TEST_BROWSER_ACCESS` and provision it on the platform and Desk as server secrets.
    The application presents it only when submitting a test run. The hosted gateway
    checks it before admission and removes it from the request. It never goes to Linux.
-3. Use `TEST_BROWSER_USERS=delivery-check` on Desk for the reserved test account.
-   Verify a managed task and a test task. Do not enable ordinary accounts by default.
-   See [Desk settings](../../apps/assistant/docs/README.md) for selection and withdrawal.
-4. To disable new selections, remove the Desk allowlist first. Let admitted tasks
+3. For a restricted installation omit `TEST_BROWSER_AUDIENCE` and set `TEST_BROWSER_USERS=delivery-check`
+   on Desk for the reserved check account. Verify a managed task and a test task.
+   The hosted production configuration sets `TEST_BROWSER_AUDIENCE=signed-in` so everyone
+   signed in can opt in. The managed host stays the default. See [Desk settings](../../apps/assistant/docs/README.md#browser-views-in-a-conversation).
+4. To disable new selections, set `TEST_BROWSER_AUDIENCE=off` on Desk. Let admitted tasks
    finish or cancel them. Remove the application grants, relay configuration, entry
    and service when retiring the installation. In-flight requests cannot be recalled.
    A test run intentionally has no managed browser bit in storage so older executors

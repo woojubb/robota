@@ -29,7 +29,7 @@ The hosted server is `api.robota.io` (machines) and `console.robota.io` (people)
 - the Worker, which is the gateway;
 - the `PlatformData` Durable Object, which holds the data;
 - two on-demand `Executor` containers serve existing traffic. A separate pair serves assigned projects only.
-- one on-demand `BrowserRenderer` container draws checked public documents in fresh isolated browsers. In both environments the renderer has 1 vCPU, 3 GiB of memory and 4 GB of disk to load dense indexes within the existing navigation deadline. A visual view may keep a tab briefly for a click. It sleeps after a minute idle.
+- each independent public browser task gets a dedicated `BrowserRenderer` container. Each environment permits up to three managed instances, each with 1 vCPU, 3 GiB of memory and 4 GB of disk. Each instance sleeps after one minute of inactivity. Idle instances can still occupy slots before they sleep.
 
 `../wrangler.jsonc` describes the bindings. The Worker bundles the workspace packages from source, and the container image is built from the repository root (`docker/agent-server/Dockerfile`), so no package needs building first. The image holds only the executor bundle (`src/executor-main.ts`).
 
@@ -124,6 +124,10 @@ A connection key is retired in three steps: add the new key last in `CONNECTION_
 - Staging fixtures produce synthetic observations with `[fixture:observation]` and synthetic forecasts with `[fixture:weather]`. Confirm both separately in production by inspecting the tool name, source and observation time or forecast period.
 
 **Public browser.** After the platform and executors have rolled out, an operator project with web access can include `"web": {"searches":1,"pages":2,"browser":true}` in a run. The executor fetches only a public HTTPS address from the current question or search results, then at most eight same-origin stylesheets, images and scripts. It checks addresses, redirects and site rules. It sends the document to a private outbound handler which checks the executor token and forwards no credentials. The browser has no outbound internet. Inline scripts and selected JavaScript files can run under a restrictive policy. The renderer cannot sign in, submit forms, open popups or load additional resources. Live data and third-party scripts are unavailable. Some pages may render incompletely.
+
+Each time the executor opens a public browser task, it generates a fresh random routing value. A checked link, button click or release stays within that task. Even another request from the same person for the same URL gets a separate container. The routing value never comes from the app, model or website. The managed route uses it to name a single container. The [optional Linux route](../../../docker/agent-browser-relay/README.md) receives it alongside the checked request in a JSON envelope limited to 12 MiB. Neither route falls back to a shared browser.
+
+Deploy the isolated relay before enabling Linux access. Refresh the executors together with the gateway. Mixed versions refuse browser requests because the private routes changed. Drain active tasks before a rollback and disable test access until the relay and gateway agree on the protocol.
 
 The SDK can request a separate same-origin GET for one observed single-field search form. It takes the public term and exact page from the current request, such as `Search "gardens" on https://www.example.org/`. The site receives that term in the URL. The renderer never receives account cookies or a model-supplied form payload. Search costs one search plus the page view. Each view consumes a page, shares the existing run limits and incurs container usage. A busy or missing renderer means the view is unavailable.
 

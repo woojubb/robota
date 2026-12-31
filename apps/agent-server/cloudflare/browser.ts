@@ -1,16 +1,19 @@
-/** Only the executor can present a checked document. Never pass its credential or headers to Chromium. */
-export const BROWSER_HOST = 'browser-render.internal';
+import { BROWSER_SCOPE, MANAGED_RENDER, TEST_RENDER } from '../src/browser-protocol.js';
 
+type TRenderer = (request: Request, scope: string) => Promise<Response>;
+
+/** Only the executor can present a checked document. Never pass its credential or headers to Chromium. */
 export async function toBrowser(
   request: Request,
   tokens: readonly string[],
-  managed?: (request: Request) => Promise<Response>,
-  test?: (request: Request) => Promise<Response>,
+  managed?: TRenderer,
+  test?: TRenderer,
 ): Promise<Response> {
-  const render = request.url === `http://${BROWSER_HOST}/test/render` ? test
-    : request.url === `http://${BROWSER_HOST}/render` ? managed : undefined;
+  const render = request.url === TEST_RENDER ? test : request.url === MANAGED_RENDER ? managed : undefined;
+  const scope = request.headers.get(BROWSER_SCOPE);
   if (
     !render ||
+    !scope || !/^[0-9a-f]{64}$/u.test(scope) ||
     request.method !== 'POST' ||
     request.headers.get('content-type') !== 'application/json' ||
     !tokens.some((token) => token && request.headers.get('authorization') === `Bearer ${token}`)
@@ -25,7 +28,7 @@ export async function toBrowser(
     redirect: 'manual',
     duplex: 'half',
   } as RequestInit);
-  const result = await render(checked);
+  const result = await render(checked, scope);
   if (result.status !== 200) {
     await result.body?.cancel();
     return new Response(null, { status: 502 });
