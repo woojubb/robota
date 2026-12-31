@@ -69,7 +69,8 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   is entertainment for the person's local day. Never substitute it for a requested site or a passage
   the person shared. A supported single human-only search gets an action card for the fixed
   public topic. Only a person can open the result page, fill it out and request an interpretation
-  of the visible screen. A card proves no visit or result. A missing section needs a clearer view,
+  of the visible screen. Each request authorizes one capture even if a reply is lost. A card
+  proves no visit or result. A missing section needs a clearer view,
   never a substitute. The read-only response belongs to the current page, stays out of conversation
   storage and cannot propose an action. A short retry can carry the source and focus, never consent.
   Daily tools stay out of morning briefings and requests to named connections.

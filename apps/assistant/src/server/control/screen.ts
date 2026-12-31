@@ -32,15 +32,18 @@ export function screenAction(body: Record<string, unknown>, control: string): TA
   const action = body['action'];
   if (action === 'snapshot' && size === 2) return { action, control };
   if (action === 'interpret') {
+    const ticket = body['ticket'];
     const focus = body['focus'];
     const locale = body['locale'];
     if (
-      size !== 4 ||
+      size !== 5 ||
+      typeof ticket !== 'string' ||
+      !UUID.test(ticket) ||
       (focus !== 'love' && focus !== 'daily') ||
       (locale !== 'ko' && locale !== 'en')
     )
       return refuse('invalid');
-    return { action, control, focus, locale };
+    return { action, control, focus, locale, ticket };
   }
   if (action === 'auto' || action === 'pause' || action === 'step') {
     const run = body['run'];
@@ -77,6 +80,7 @@ interface ILease {
 export function createScreen(core: ICore, host: IHost, browser: IRemoteBrowser, lease: ILease) {
   let frame: IFrame | undefined;
   let running: symbol | undefined;
+  const readings = new Set<string>();
   let asks = 0;
   let ended = false;
 
@@ -101,7 +105,13 @@ export function createScreen(core: ICore, host: IHost, browser: IRemoteBrowser, 
   async function act(request: TAction, session: string): Promise<TRemoteAnswer> {
     if (ended || session !== lease.session || request.control !== lease.control || !lease.held())
       return { status: 'closed' };
-    if (request.action === 'interpret' && !lease.reading) return { status: 'closed' };
+    if (request.action === 'interpret') {
+      if (!lease.reading) return { status: 'closed' };
+      // Retain even unsuccessful attempts until the tab closes. A replay could see a new page.
+      if (readings.has(request.ticket)) return { status: 'stale' };
+      if (readings.size >= 128) return { status: 'limit' };
+      readings.add(request.ticket);
+    }
     if ('run' in request) {
       if (request.action === 'pause') return auto.act(request);
       if (running) return { status: 'busy' };

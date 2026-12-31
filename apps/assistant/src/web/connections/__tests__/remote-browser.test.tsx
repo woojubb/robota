@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { UUID } from '../../../shared/remote-browser';
 import { readingURL } from '../../../shared/requested-site';
 import { RemoteControl } from '../RemoteControl';
 import { LOCALES } from '../../../shared/contract';
@@ -422,7 +423,13 @@ it.each(LOCALES)(
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('button', { name: words[locale].task.start })).toBeNull();
     await click(label);
-    expect(calls[1]?.body).toEqual({ action: 'interpret', focus, control: first.control, locale });
+    expect(calls[1]?.body).toEqual({
+      action: 'interpret',
+      focus,
+      control: first.control,
+      locale,
+      ticket: expect.stringMatching(UUID),
+    });
     expect(frame()).toBe(tab);
     expect(within(screen.getByRole('dialog')).getByText(seen.text)).toBeTruthy();
     await click(labels.end);
@@ -464,6 +471,7 @@ it('retains the same result page on missing evidence and clears a previous inter
   await click(t.remote.readLove);
   expect(screen.getByText(seen.text)).toBeTruthy();
   await click(t.remote.readLove);
+  expect(calls[2]?.body).not.toEqual(calls[1]?.body);
   expect(screen.getByText(t.remote.noResult)).toBeTruthy();
   expect(screen.queryByText(seen.text)).toBeNull();
   expect(frame()).toBe(tab);

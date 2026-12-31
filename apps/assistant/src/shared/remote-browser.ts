@@ -6,7 +6,13 @@ export const REMOTE_MS = 150_000;
 export type TRemoteRequest =
   | { action: 'start'; url: string; control: string; network?: 'web' }
   | { action: 'snapshot'; control: string }
-  | { action: 'interpret'; control: string; focus: 'love' | 'daily'; locale: 'ko' | 'en' }
+  | {
+      action: 'interpret';
+      control: string;
+      ticket: string;
+      focus: 'love' | 'daily';
+      locale: 'ko' | 'en';
+    }
   | { action: 'assist'; control: string; frame: string; instruction: string }
   | { action: 'click'; control: string; frame: string }
   | { action: 'auto'; control: string; run: string; instruction: string }

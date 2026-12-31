@@ -66,7 +66,7 @@ export function ReadingHelp({
     request.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
     try {
       const result = await call('POST /remote-browser', {
-        body: { action: 'interpret', control, focus, locale },
+        body: { action: 'interpret', control, focus, locale, ticket: crypto.randomUUID() },
         signal: request.signal,
       });
       if (!active() || request.signal.aborted) return;

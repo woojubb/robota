@@ -9,7 +9,10 @@ const route = 'POST /remote-browser';
 const control = '55278b66-8e58-4b9a-a124-b986b02f5620';
 const session = 'owner';
 const url = readingDestination('Search Naver for today’s fortune')?.href;
-const read = { action: 'interpret', focus: 'love', locale: 'ko' };
+const ticket = '8991424d-0efe-4cdc-b562-ee1a90b33f01';
+const next = '8991424d-0efe-4cdc-b562-ee1a90b33f02';
+const last = '8991424d-0efe-4cdc-b562-ee1a90b33f03';
+const read = { action: 'interpret', focus: 'love', locale: 'ko', ticket };
 const text = 'The reading suggests asking before assuming.';
 const result = { result: 'love', text };
 
@@ -84,11 +87,34 @@ it('refuses unreviewed destinations, other logins and arbitrary inputs before ca
   }
   const { s, send, browser } = await setup();
   expect(await send(read, 'other')).toEqual({ status: 'closed' });
-  for (const extra of [{ locale: 'fr' }, { focus: 'other' }, { instruction: 'click' }, { capture }])
+  for (const extra of [
+    { locale: 'fr' },
+    { focus: 'other' },
+    { ticket: undefined },
+    { ticket: 'bad' },
+    { instruction: 'click' },
+    { capture },
+  ])
     expect((await s.request(route, { body: { control, ...read, ...extra }, session })).status).toBe(
       400,
     );
   expect(browser.snapshot).not.toHaveBeenCalled();
+});
+
+it('allows exactly one capture per decision, including a lost reply or capture failure', async () => {
+  const { send, browser, put } = await setup();
+  expect(await send(read)).toEqual({ status: 'interpreted', text });
+  expect(await send(read)).toEqual({ status: 'stale' });
+  expect(await send({ ...read, focus: 'daily' })).toEqual({ status: 'stale' });
+  browser.snapshot.mockRejectedValueOnce(new Error('offline'));
+  expect(await send({ ...read, ticket: next })).toEqual({ status: 'unavailable' });
+  expect(await send({ ...read, ticket: next })).toEqual({ status: 'stale' });
+  expect(await send(read)).toEqual({ status: 'stale' });
+  expect(browser.snapshot).toHaveBeenCalledTimes(2);
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(await send({ ...read, ticket: last })).toEqual({ status: 'interpreted', text });
+  expect(browser.snapshot).toHaveBeenCalledTimes(3);
+  expect(put).toHaveBeenCalledTimes(2);
 });
 
 it('does not send pixels after logout during capture', async () => {
@@ -119,7 +145,9 @@ it('serializes with other screen work and discards a late model response after s
   };
   const pending = send(read);
   await entered;
-  expect(await send(read)).toEqual({ status: 'busy' });
+  expect(await send(read)).toEqual({ status: 'stale' });
+  expect(await send({ ...read, ticket: next })).toEqual({ status: 'busy' });
+  expect(await send({ ...read, ticket: next })).toEqual({ status: 'stale' });
   expect(await send({ action: 'snapshot' })).toEqual({ status: 'busy' });
   expect(await send({ action: 'stop' })).toEqual({ status: 'closed' });
   release();
@@ -138,8 +166,8 @@ it('shares the screen allowance and consumes earlier click proposals', async () 
   s.platform.state.script = () => [{ output: '{"result":"none"}' }];
   expect(await send(read)).toEqual({ status: 'noResult' });
   expect(await send({ action: 'click', frame: shot.frame })).toEqual({ status: 'stale' });
-  expect(await send(read)).toEqual({ status: 'noResult' });
-  expect(await send(read)).toEqual({ status: 'limit' });
+  expect(await send({ ...read, ticket: next })).toEqual({ status: 'noResult' });
+  expect(await send({ ...read, ticket: last })).toEqual({ status: 'limit' });
   expect(s.core.today('remoteScreenRequests')).toBe(3);
   expect(put).toHaveBeenCalledTimes(3);
   expect(browser.snapshot).toHaveBeenCalledTimes(3);
