@@ -10,12 +10,12 @@ export function settings(project: IProjectView): HTMLElement {
     { class: 'project-settings' },
     el(
       'section',
-      {},
+      { class: 'pd-panel settings-group' },
       el('h2', {}, 'Project'),
       facts([
         ['Name', project.name],
         [
-          'Id',
+          'ID',
           el('span', { class: 'joined-text' }, el('code', {}, project.id), copyButton(project.id)),
         ],
         ['Created', instant(project.createdAt)],
@@ -137,7 +137,7 @@ function operatorControls(project: IProjectView): HTMLElement {
     });
   return el(
     'section',
-    {},
+    { class: 'pd-panel settings-group' },
     el('h2', {}, 'Operator controls'),
     project.ownerId ? facts([['Owner ID', el('code', {}, project.ownerId)]]) : null,
     el(

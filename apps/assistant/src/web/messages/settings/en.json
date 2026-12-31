@@ -1,5 +1,11 @@
 {
   "title": "Settings",
+  "jump": {
+    "label": "Jump to settings",
+    "general": "General",
+    "connections": "Connections",
+    "account": "Account"
+  },
   "saved": "Saved",
   "undone": "Not saved, so it is as it was. {why}",
   "first": {

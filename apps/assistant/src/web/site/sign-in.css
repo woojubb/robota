@@ -14,7 +14,7 @@
   display: flex;
   gap: 0.5rem;
 }
-.sign-in-address .input {
+.sign-in-address .pd-input {
   min-width: 0;
   min-height: 3.375rem;
   padding-inline: 1rem;
@@ -22,18 +22,18 @@
   border-radius: var(--radius-large);
   transition: box-shadow 160ms var(--ease);
 }
-.sign-in-address .input:focus {
+.sign-in-address .pd-input:focus {
   border-color: var(--action);
   box-shadow: 0 0 0 4px var(--sunk);
 }
-.sign-in-address .input::placeholder {
+.sign-in-address .pd-input::placeholder {
   color: var(--ink-soft);
   opacity: 1;
 }
-.sign-in-address .input[aria-invalid] {
+.sign-in-address .pd-input[aria-invalid] {
   border-color: var(--danger);
 }
-.sign-in-address .button[data-kind] {
+.sign-in-address .pd-action[data-pd-variant] {
   background: var(--action);
   color: var(--on-action);
   border-color: transparent;
@@ -198,7 +198,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
-  .sign-in-address .button {
+  .sign-in-address .pd-action {
     min-height: 3.375rem;
   }
 }

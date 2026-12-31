@@ -12,9 +12,6 @@
   align-items: start;
   gap: 1rem 0.75rem;
 }
-.entry-when .input {
-  min-width: 0;
-}
 @media (max-width: 34rem) {
   .entry-when {
     grid-template-columns: 1fr;

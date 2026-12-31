@@ -54,7 +54,7 @@ export async function webhook(project: IProjectView): Promise<HTMLElement> {
   const message = el('p', { class: 'form-error', attrs: { role: 'alert' } });
   const form = el(
     'form',
-    { class: 'stack medium' },
+    { class: 'stack medium pd-panel settings-group' },
     field('Address', url, 'An https address on your server.'),
     el(
       'fieldset',
@@ -90,7 +90,7 @@ export async function webhook(project: IProjectView): Promise<HTMLElement> {
     issued
       ? el(
           'section',
-          { class: 'notice' },
+          { class: 'pd-notice' },
           el('h2', {}, 'Signing secret'),
           el(
             'p',

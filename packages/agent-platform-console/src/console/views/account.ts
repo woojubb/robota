@@ -11,7 +11,7 @@ export async function accountPage(signOut: () => void): Promise<HTMLElement> {
   if (!account)
     return el(
       'div',
-      {},
+      { class: 'personal-settings' },
       el('h1', {}, 'Account'),
       el('p', { class: 'muted' }, 'Signed in with the operator token.'),
       leave,
@@ -53,7 +53,7 @@ function passwordSection(): HTMLElement {
     form.reset();
     say('Password changed. Every other session is signed out.');
   });
-  return el('section', {}, el('h2', {}, 'Password'), form);
+  return el('section', { class: 'pd-panel settings-group' }, el('h2', {}, 'Password'), form);
 }
 
 function deletion(email: string, projects: string[]): HTMLElement {
@@ -77,7 +77,7 @@ function deletion(email: string, projects: string[]): HTMLElement {
           ]),
     ],
     kept: 'What stays is the service’s log of run ids, times and units, which holds no text. A run that is still working has to end first.',
-    extra: el('label', { class: 'field' }, el('span', {}, 'Your password'), password),
+    extra: el('label', { class: 'pd-field' }, el('span', {}, 'Your password'), password),
     ask: `Type your email, ${email}`,
     word: email,
     button: 'Delete account',

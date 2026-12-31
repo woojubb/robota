@@ -30,14 +30,20 @@ const title = document.title;
 
 function renderFrame(): void {
   const { signedIn, signIn: offered, signUp: open, account } = state.session;
+  if (signedIn) document.documentElement.dataset.pdPalette = 'graphite';
+  else delete document.documentElement.dataset.pdPalette;
   const items = signedIn
     ? [
-        link('#/projects', 'Projects'),
-        link('#/docs', 'API guide'),
-        isAdmin() ? link('#/admin', 'Admin') : null,
+        link('#/projects', 'Projects', 'pd-nav-item'),
+        link('#/docs', 'API guide', 'pd-nav-item'),
+        isAdmin() ? link('#/admin', 'Admin', 'pd-nav-item') : null,
         el(
           'a',
-          { href: '#/account', class: 'account-link' },
+          {
+            href: '#/account',
+            class: 'account-link pd-nav-item',
+            attrs: { 'aria-label': account ? `Account, ${account.email}` : 'Account' },
+          },
           icon('account'),
           el('span', {}, account?.email ?? 'Operator'),
           el('span', { class: 'short' }, 'Account'),
@@ -51,8 +57,9 @@ function renderFrame(): void {
       ];
   const nav = byId('nav');
   nav.replaceChildren(...items.filter((item) => item !== null));
+  const destination = signedIn && !pathOf(location.hash)[0] ? HOME : location.hash;
   for (const anchor of nav.querySelectorAll('a')) {
-    if (location.hash.startsWith(anchor.getAttribute('href') ?? '#none'))
+    if (destination === anchor.hash || destination.startsWith(anchor.hash + '/'))
       anchor.setAttribute('aria-current', 'page');
   }
   byId('footer').replaceChildren(
@@ -155,20 +162,20 @@ async function route(): Promise<void> {
   // A link to what an account gets leads to its place on the landing page.
   const plan = path[0] === 'plan' ? node.querySelector('#plan') : null;
   const heading = plan?.querySelector('h2') ?? node.querySelector('h1');
-  const name = heading?.textContent ?? '';
+  const tab = node.querySelector('.tabs [aria-current]');
+  const name = [tab?.textContent, heading?.textContent].filter(Boolean).join(' · ');
   document.title = node.classList.contains('landing') || !name ? title : `${name} · ${title}`;
   if (path[0] === 'docs') showSection(path[1]);
   else if (plan) plan.scrollIntoView();
   else scrollTo(0, 0);
-  node
-    .querySelector('.tabs [aria-current]')
-    ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  tab?.scrollIntoView({ block: 'nearest', inline: 'center' });
   const start = node.querySelector<HTMLElement>('[data-focus]');
   if (start) start.focus({ preventScroll: true });
   else if (!first && heading && path[0] !== 'docs') {
-    // A keyboard or screen reader continues from the new page, not from the link that is gone.
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
+    // Within a project the new task starts after the persistent rail.
+    const target = node.querySelector<HTMLElement>('.project-content h2') ?? heading;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
   }
   first = false;
 }

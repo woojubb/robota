@@ -12,8 +12,7 @@
     animation: glide 5s var(--ease) 1;
   }
   .preview:hover .plane,
-  .sign-in-screen:focus-within .plane,
-  .head:has(nav a:hover) .plane {
+  .sign-in-screen:focus-within .plane {
     transform: translate(5px, -4px) rotate(3deg);
   }
 }

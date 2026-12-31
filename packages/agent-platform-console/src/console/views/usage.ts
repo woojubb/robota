@@ -30,7 +30,7 @@ function breakdown(report: IResourceReport, query: IResourceQuery): HTMLElement 
   if (report.rows.length === 0) {
     return el(
       'section',
-      { class: 'usage-empty' },
+      { class: 'empty-state' },
       icon('usage'),
       scope,
       el('h3', {}, 'No measurements for this selection'),

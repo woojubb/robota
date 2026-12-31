@@ -3,7 +3,7 @@
 }
 .thread-search .find-trigger {
   min-width: 2.75rem;
-  min-height: 2.5rem;
+  min-height: var(--pd-target);
   border: 1px solid var(--rule);
   padding-inline: 0.75rem;
   border-radius: var(--radius);
@@ -68,7 +68,7 @@
   .thread-find {
     grid-template-columns: 1fr 1fr;
   }
-  .thread-find .input {
+  .thread-find .pd-input {
     grid-column: 1 / -1;
   }
 }

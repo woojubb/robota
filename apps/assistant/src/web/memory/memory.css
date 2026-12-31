@@ -1,8 +1,6 @@
 .memory-screen {
   width: 100%;
-  max-width: 41.25rem;
-  margin-inline: auto;
-  padding: 1rem 1.125rem 3rem;
+  padding: 1.5rem clamp(1rem, 3.25vw, 2rem) 3rem;
 }
 .memory-intro {
   color: var(--ink-soft);
@@ -13,8 +11,26 @@
   gap: 0.5rem;
   margin-top: 0.75rem;
 }
-.memory-top .button {
+.memory-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.memory-search > .icon {
+  position: absolute;
+  top: 50%;
+  left: 0.75rem;
+  translate: 0 -50%;
+  color: var(--ink-soft);
+  pointer-events: none;
+}
+.memory-search > input {
+  padding-inline-start: 2.375rem;
+}
+.memory-top .pd-action {
   flex: none;
+}
+.memory-top :is(.pd-action, .pd-input) {
   min-height: 2.75rem;
 }
 .memory-none {
@@ -22,10 +38,10 @@
   color: var(--ink-soft);
 }
 .memory-screen > section > h2 {
-  padding: 1.25rem 0 0.375rem;
-  color: var(--ink-soft);
-  font-size: var(--text-small);
-  font-weight: 600;
+  padding: 1.75rem 0 0.625rem;
+  font-size: var(--text-heading);
+  font-weight: 650;
+  letter-spacing: -0.025em;
 }
 .memory-screen ul,
 .memory-panel ul {
@@ -36,7 +52,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 0.75rem;
-  padding: 0.6875rem 0;
+  padding: 1rem 0;
   border-top: 1px solid var(--rule);
 }
 .fact > small {
@@ -51,19 +67,6 @@
   grid-column: 2;
   align-items: center;
   gap: 0.25rem;
-}
-.fact > div > button {
-  padding: 0.375rem;
-  border: 0;
-  background: none;
-  color: var(--ink-soft);
-  font-size: var(--text-small);
-  cursor: pointer;
-}
-.fact > div > button:hover {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
 }
 .fact-edit {
   display: block;
@@ -85,7 +88,7 @@
   padding-top: 0.75rem;
   border-top: 1px solid var(--rule);
 }
-.memory-end .button {
+.memory-end .pd-action {
   margin-left: -0.9375rem;
 }
 .memory-form blockquote {
@@ -146,33 +149,22 @@
   color: var(--ink-soft);
   font-size: var(--text-note);
 }
-.memory-panel > header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.125rem 0.75rem;
-  border-block: 1px solid var(--rule);
-}
-.memory-panel h2 {
-  font-size: var(--text-body);
-  font-weight: 600;
-}
-.memory-panel > header a {
-  color: var(--ink-soft);
-  font-size: var(--text-small);
-  text-decoration: none;
-}
-.memory-panel > header a:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
 .memory-panel > ul {
   padding: 0 1.125rem;
 }
 .memory-panel > ul > li:first-child {
   border-top: 0;
 }
-.memory-panel > .memory-note {
-  padding: 0.75rem 1.125rem;
+
+@media (max-width: 30rem) {
+  .fact {
+    display: block;
+    padding-block: 0.75rem;
+  }
+  .fact > small {
+    display: block;
+  }
+  .fact > div {
+    margin: 0.375rem 0 0 -0.625rem;
+  }
 }

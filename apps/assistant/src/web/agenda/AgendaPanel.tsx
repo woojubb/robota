@@ -1,9 +1,7 @@
 /** The next entries beside the conversation, with a way to all of them. */
-import { useId } from 'react';
-
 import { useDesk } from '../app/desk';
+import { SummaryPanel } from '../app/SummaryPanel';
 import { useWords } from '../app/words';
-import { Icon } from '../ui';
 import { words } from '../messages/agenda';
 import { groupOpen } from './groups';
 import { EntryTime } from './line';
@@ -17,19 +15,11 @@ export function AgendaPanel() {
   const desk = useDesk();
   const t = useWords(words);
   const times = useTimes();
-  const heading = useId();
   const next = groupOpen(desk.entries, times.now, times.zone)
     .flatMap(({ kind, entries }) => entries.map((placed) => ({ ...placed, left: kind === 'left' })))
     .slice(0, SHOWN);
   return (
-    <section className="agenda-panel" aria-labelledby={heading} data-place="" tabIndex={-1}>
-      <header>
-        <h2 id={heading}>
-          <Icon name="agenda" />
-          {t.title}
-        </h2>
-        <a href="/app/agenda">{t.all}</a>
-      </header>
+    <SummaryPanel name="agenda" title={t.title} link={t.all}>
       {next.length === 0 ? <p>{t.emptyPanel}</p> : null}
       <ul className="agenda-line">
         {next.map(({ entry, wall, left }) => (
@@ -46,6 +36,6 @@ export function AgendaPanel() {
           </li>
         ))}
       </ul>
-    </section>
+    </SummaryPanel>
   );
 }

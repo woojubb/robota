@@ -172,24 +172,24 @@
 .entry > * {
   min-width: 0;
 }
-.entry .button {
+.entry .pd-action {
   min-height: 3.375rem;
   min-width: min(14rem, 100%);
   border-radius: var(--radius-large);
   font-size: var(--text-body);
   font-weight: 600;
 }
-.entry .sign-in .button {
+.entry .sign-in .pd-action {
   min-width: 8rem;
 }
-.entry .actions .button {
+.entry .actions .pd-action {
   min-width: 0;
   min-height: 2.5rem;
   border-radius: var(--radius);
   font-size: var(--text-small);
   font-weight: 500;
 }
-.entry .button + p {
+.entry .pd-action + p {
   margin-top: 0.75rem;
   color: var(--ink-soft);
   font-size: var(--text-small);

@@ -35,7 +35,7 @@
 .choice-options span {
   display: grid;
   place-items: center;
-  min-height: 2.375rem;
+  min-height: var(--pd-target);
   padding: 0.25rem 0.75rem;
   font-size: var(--text-small);
 }
@@ -47,9 +47,12 @@
   color: var(--on-action);
 }
 .choice-options input:focus-visible + span {
-  outline: 3px solid var(--focus);
-  outline-offset: -3px;
+  outline: 2px solid var(--focus);
+  outline-offset: -4px;
   border-radius: var(--radius);
+}
+.choice-options input:checked:focus-visible + span {
+  outline-color: var(--on-action);
 }
 .select {
   display: grid;
@@ -76,12 +79,7 @@
   pointer-events: none;
 }
 .select-box > select {
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.5rem 2rem 0.5rem 0.75rem;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
+  padding-inline-end: 2rem;
   text-overflow: ellipsis;
   appearance: none;
 }

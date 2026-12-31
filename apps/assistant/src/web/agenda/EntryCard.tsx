@@ -133,7 +133,7 @@ function KeptEntry({ card }: { card: TEntryCard }) {
     desk.refresh();
   }
   return (
-    <article className="card entry-card" data-ended={ends || undefined} aria-label={title}>
+    <article className="pd-panel card entry-card" data-ended={ends || undefined} aria-label={title}>
       <p className="entry-at">
         {wall ? times.when(wall) : t.undated}
         {repeat ? <span>{times.often(entry)}</span> : null}

@@ -52,7 +52,7 @@ function Search({ close }: { close: () => void }) {
     <Dialog title={t.title} onClose={close}>
       <form role="search" className="thread-find" onSubmit={(event) => void find(event)}>
         <input
-          className="input"
+          className="pd-input"
           type="search"
           data-first=""
           aria-label={t.label}

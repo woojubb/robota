@@ -14,7 +14,7 @@ import {
 } from '@robota-sdk/agent-platform';
 import { createDurableObjectDataHost, fetchThrough } from '@robota-sdk/agent-platform/cloudflare';
 import { hostedCapabilities, hostedConnections, hostedDirectory } from '../src/hosted.js';
-import { CONSOLE_TITLE, presentation, consoleLinks } from '../src/console/index.js';
+import { PLATFORM_NAME, presentation, consoleLinks } from '../src/console/index.js';
 import rates from '../src/supply-rates.json' with { type: 'json' };
 import { sendMail } from '@robota-sdk/service-kit';
 import { DurableObject } from 'cloudflare:workers';
@@ -384,7 +384,7 @@ function accountMail(env: IEnv): Pick<Parameters<typeof createGatewayHost>[0], '
       mailer: {
         send: async (mail) => {
           try {
-            await sendMail(email, { ...mail, from, senderName: CONSOLE_TITLE });
+            await sendMail(email, { ...mail, from, senderName: PLATFORM_NAME });
           } catch (error) {
             // The binding's own message can name the recipient; its code is what the log needs.
             throw new Error(String((error as { code?: unknown } | undefined)?.code ?? 'not sent'));
@@ -445,7 +445,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole, allowTestBrowser
       ...web,
     }),
     // A Worker can only make public requests.
-    connectionKinds: hostedConnections(web, CONSOLE_TITLE, (input, init) => fetch(input, init)),
+    connectionKinds: hostedConnections(web, PLATFORM_NAME, (input, init) => fetch(input, init)),
     operatorTokens: list(env.OPERATOR_TOKENS),
     sessionSecret: env.SESSION_SECRET,
     ...presentation(

@@ -49,6 +49,9 @@ export function Fact({ memory, onRemove }: { memory: IMemoryView; onRemove: () =
       <Origin memory={memory} />
       <div>
         <button
+          className="pd-action"
+          data-pd-variant="quiet"
+          data-pd-size="small"
           ref={edit}
           type="button"
           aria-label={fill(t.editOne, { text: sentence })}
@@ -56,7 +59,14 @@ export function Fact({ memory, onRemove }: { memory: IMemoryView; onRemove: () =
         >
           {t.edit}
         </button>
-        <button type="button" aria-label={fill(t.removeOne, { text: sentence })} onClick={onRemove}>
+        <button
+          type="button"
+          className="pd-action"
+          data-pd-variant="quiet"
+          data-pd-size="small"
+          aria-label={fill(t.removeOne, { text: sentence })}
+          onClick={onRemove}
+        >
           {t.remove}
         </button>
       </div>
