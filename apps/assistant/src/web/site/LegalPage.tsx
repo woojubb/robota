@@ -9,25 +9,26 @@ import { Frame } from './Frame';
 
 export type TLegalName = 'terms' | 'privacy';
 interface ILegalText {
+  updated: string;
   title: string;
   intro: string;
   sections: { heading: string; paragraphs?: string[]; items?: string[]; after?: string; restrictions?: string }[];
 }
 export const legalWords: TWords<
-  Record<TLegalName, ILegalText> & { updated: string; other: string }
+  Record<TLegalName, ILegalText> & { other: string }
 > = { ko, en };
 
 export function LegalPage({ name }: { name: TLegalName }) {
   const words = useWords(legalWords);
   const locale = useLocale();
-  const { title, intro, sections } = words[name];
+  const { updated, title, intro, sections } = words[name];
   const other = name === 'terms' ? 'privacy' : 'terms';
   return (
     <Frame page={name}>
       <article className="legal page">
         <h1>{title}</h1>
         <p className="lede">{intro}</p>
-        <p className="note">{words.updated}</p>
+        <p className="note">{updated}</p>
         {sections.map(({ heading, paragraphs = [], items = [], after, restrictions }) => (
           <section key={heading}>
             <h2>{heading}</h2>

@@ -5,6 +5,7 @@ import { documentOf } from './render.mjs';
 import { createSessions } from './sessions.mjs';
 import { checkClicks } from './click-smoke.mjs';
 import { createRenderer } from './server.mjs';
+import './stdio-smoke.mjs';
 
 const url = 'https://page.invalid/article';
 const html = `<!doctype html><title>Fixture</title><link rel="stylesheet" href="/page.css">

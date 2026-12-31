@@ -32,7 +32,8 @@ import { EXECUTORS, RESERVED, executorPool } from './executor-pool.js';
 import { webOffer } from '../src/web-offer.js';
 import { hostedResources } from '../src/resource-policy.js';
 import { supply } from '../src/supply.js';
-import { BROWSER_HOST, toBrowser } from './browser.js';
+import { BROWSER_HOST } from '../src/browser-protocol.js';
+import { toBrowser } from './browser.js';
 import { testBrowserGrant, testRenderer, type ITestBrowser } from './browser-host.js';
 import { migrateDeliverySmokeDailyUnits } from './delivery-smoke-limit-migration.js';
 import {
@@ -353,7 +354,7 @@ Executor.outboundByHost = {
     return toBrowser(
       request,
       list(env.EXECUTOR_TOKEN),
-      binding ? (checked) => getContainer(binding, 'renderer-0').fetch(checked) : undefined,
+      binding ? (checked, scope) => getContainer(binding, `renderer-${scope}`).fetch(checked) : undefined,
       testRenderer(env),
     );
   },

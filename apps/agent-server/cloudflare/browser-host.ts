@@ -1,5 +1,7 @@
 import { safeEqual } from '@robota-sdk/service-kit';
 
+import { MAX_RENDER_BYTES } from '../src/browser-protocol.js';
+
 /** The application grant and the relay credential have different audiences. */
 export interface ITestBrowser {
   TEST_BROWSER_ACCESS?: string;
@@ -28,16 +30,18 @@ export async function testBrowserGrant(request: Request, env: ITestBrowser): Pro
 export function testRenderer(env: ITestBrowser, send: typeof fetch = fetch) {
   const host = configured(env);
   if (!host) return;
-  return async (checked: Request) => {
+  return async (checked: Request, scope: string) => {
     try {
+      // The private entry forwards only JSON. The scope belongs outside the document.
+      const body = new TextEncoder().encode(JSON.stringify({ scope, request: await checked.json() }));
+      if (body.byteLength > MAX_RENDER_BYTES) return new Response(null, { status: 413 });
       const response = await send(host.origin + '/render', {
         method: 'POST',
         redirect: 'manual',
         headers: { authorization: 'Bearer ' + host.token, 'content-type': 'application/json' },
-        body: checked.body,
+        body,
         signal: checked.signal,
-        duplex: 'half',
-      } as RequestInit);
+      });
       if (response.status === 200 && response.headers.get('content-type')?.split(';')[0] === 'application/json')
         return response;
       await response.body?.cancel();
