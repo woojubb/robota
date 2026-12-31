@@ -1,18 +1,79 @@
-/** A person chooses a single visible result. No task, click or capture is queued on launch. */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+/** A person chooses a single visible result. Selecting a date never requests a screen capture. */
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
 import type { TRemoteRequest } from '../../shared/remote-browser';
 import { useDesk } from '../app/desk';
-import { useLocale, useWords } from '../app/words';
+import { fill, useLocale, useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
 import { Button } from '../ui';
 
 export type TReading = Extract<TRemoteRequest, { action: 'interpret' }>['focus'];
 type TNotice = 'pending' | 'closed' | 'noResult' | 'busy' | 'unavailable' | 'limit' | 'uncertain';
 
+export interface IReadingChoice {
+  date: string;
+  readingAt: number;
+  readingId: string;
+  expires: number;
+}
+
+export type TReadingStart = (ref?: Pick<IReadingChoice, 'readingAt' | 'readingId'>) => void;
+
+export function ReadingActions({
+  choice,
+  start,
+}: {
+  choice: IReadingChoice | undefined;
+  start: TReadingStart;
+}) {
+  const t = useWords(words).remote;
+  const notice = useId();
+  const consent = useId();
+  const [expired, setExpired] = useState(false);
+  const expires = choice?.expires;
+  useEffect(() => {
+    if (!expires) return;
+    const timer = setTimeout(() => setExpired(true), Math.max(0, expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expires]);
+  const offer = choice && !expired && choice.expires > Date.now() ? choice : undefined;
+  return (
+    <>
+      <small id={notice}>{t.readingNotice}</small>
+      {offer ? <small id={consent}>{t.selectNotice}</small> : null}
+      <div className="actions">
+        {offer ? (
+          <Button
+            aria-haspopup="dialog"
+            aria-describedby={notice + ' ' + consent}
+            kind="main"
+            onClick={() => {
+              // A sleeping tab may have missed the expiry timer.
+              if (offer.expires > Date.now())
+                start({ readingAt: offer.readingAt, readingId: offer.readingId });
+              else setExpired(true);
+            }}
+          >
+            {fill(t.selectDate, { date: offer.date })}
+          </Button>
+        ) : null}
+        <Button
+          aria-haspopup="dialog"
+          aria-describedby={notice}
+          kind={offer ? 'plain' : 'main'}
+          onClick={() => start()}
+        >
+          {offer ? t.manualDate : t.readingStart}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export interface IReading {
   focus: TReading;
+  prefill: 'filled' | 'manual' | undefined;
   answer: string;
   remember(text: string): void;
 }
@@ -27,6 +88,7 @@ interface IReadingHelp extends IReading {
 export function ReadingHelp({
   control,
   focus,
+  prefill,
   loading,
   expires,
   answer,
@@ -104,6 +166,9 @@ export function ReadingHelp({
   return (
     <>
       <section className="remote-help remote-reading">
+        {prefill && !answer ? (
+          <p role="status">{prefill === 'filled' ? t.dateSelected : t.dateUnconfirmed}</p>
+        ) : null}
         <div className="remote-help-actions">
           <p>{t.readingShare}</p>
           <Button kind="main" disabled={disabled} onClick={() => void read()}>

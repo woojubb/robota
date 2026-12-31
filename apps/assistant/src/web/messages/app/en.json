@@ -12,6 +12,7 @@
   "unread": "{count} new",
   "beside": "Agenda and memory",
   "loading": "Loading",
+  "newBuild": "Open the latest version of Desk in a new tab",
   "offline": "The connection is gone. This page goes on as soon as it is back.",
   "unreachable": {
     "title": "There is no connection right now",

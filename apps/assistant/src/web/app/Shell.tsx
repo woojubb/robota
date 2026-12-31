@@ -16,6 +16,7 @@ import { Icon } from '../ui';
 import { dateOf, longDate } from './times';
 import { useWide } from './browser';
 import { useDesk } from './desk';
+import { useNewBuild } from './new-build';
 import { fill, useLocale, useWords } from './words';
 import { ZoneOffer } from './ZoneOffer';
 
@@ -99,6 +100,7 @@ export function Shell() {
   const t = useWords(words);
   const { screen } = usePlace();
   const { offline, unread } = useDesk();
+  const newBuild = useNewBuild(offline);
   const wide = useWide();
   const panel = useAgendaPanel(wide && screen !== 'agenda');
   const main = useRef<HTMLElement>(null);
@@ -121,6 +123,13 @@ export function Shell() {
         <ScreenTitle screen={screen} now={panel.times.now} />
         <div role="status" className="offline">
           {offline ? <p className="pd-notice">{t.offline}</p> : null}
+          {newBuild ? (
+            <p className="pd-notice">
+              <a href={addressOf('talk')} target="_blank" rel="noopener noreferrer">
+                {t.newBuild}
+              </a>
+            </p>
+          ) : null}
         </div>
         <ZoneOffer />
         {/* Kept while another screen is open, with what was loaded and where one was reading. */}

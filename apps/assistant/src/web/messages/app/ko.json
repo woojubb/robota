@@ -12,6 +12,7 @@
   "unread": "새 말 {count}개",
   "beside": "예정과 기억",
   "loading": "불러오고 있어요",
+  "newBuild": "최신 Desk를 새 탭에서 열기",
   "offline": "연결이 끊겼어요. 다시 이어지면 바로 보여 드릴게요.",
   "unreachable": {
     "title": "지금은 연결이 안 돼요",
