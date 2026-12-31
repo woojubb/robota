@@ -25,8 +25,8 @@
   color: var(--ink-soft);
   font-size: var(--text-note);
 }
-.browser-preview .browser-controls .button,
-.browser-preview .browser-full .button {
+.browser-preview .browser-controls .pd-action,
+.browser-preview .browser-full .pd-action {
   margin: 0;
   padding-inline: 0.625rem;
 }

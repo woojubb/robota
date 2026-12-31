@@ -17,6 +17,7 @@
       "default": "./vite.mjs"
     },
     "./foundation.css": "./src/foundation.css",
+    "./workspace.css": "./src/workspace.css",
     "./styles.css": "./src/styles.css",
     "./package.json": "./package.json"
   },

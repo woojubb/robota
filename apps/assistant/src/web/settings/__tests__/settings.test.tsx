@@ -40,6 +40,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it.each(['en', 'ko'] as const)('links to keyboard destinations in %s without changing any setting', (locale) => {
+  const { calls } = open({ profile: { ...profile, locale } });
+  const { jump, first, browser, mine } = words[locale];
+  for (const [name, title] of [
+    [jump.general, first.title],
+    [jump.connections, browser.title],
+    [jump.account, mine.title],
+  ] as const) {
+    const link = screen.getByRole<HTMLAnchorElement>('link', { name });
+    const target = screen.getByRole('heading', { name: title });
+    expect(document.getElementById(link.hash.slice(1))).toBe(target);
+    target.focus();
+    expect(document.activeElement).toBe(target);
+  }
+  expect(calls).toEqual([]);
+});
+
 describe('the browser server', () => {
   const t = words.en.browser;
 

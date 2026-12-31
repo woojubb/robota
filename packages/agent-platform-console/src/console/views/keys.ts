@@ -32,17 +32,22 @@ async function issueKey(
 export async function keys(project: IProjectView): Promise<HTMLElement> {
   const list = await client.listKeys(project.id);
   const label = el('input', { maxLength: 80, required: true, placeholder: 'backend' });
-  const issued = el('section', { class: 'notice', hidden: true });
+  const issued = el('section', { class: 'pd-notice', hidden: true });
   const issue = el('button', { type: 'submit' }, 'Issue key');
-  const form = el('form', { class: 'row end' }, field('Name of the new key', label), issue);
+  const form = el(
+    'form',
+    { class: 'row end pd-panel settings-group' },
+    field('Name of the new key', label),
+    issue,
+  );
   const message = el('p', { class: 'form-error', attrs: { role: 'alert' } });
   const listed = el('div', {});
   const draw = () =>
     listed.replaceChildren(
       list.length === 0
-        ? el('p', { class: 'muted' }, 'No keys yet.')
+        ? el('p', { class: 'empty-state' }, 'No keys yet.')
         : table(
-            ['Name', 'Starts with', 'Issued', 'Status', ''],
+            ['Name', 'Starts with', 'Issued', 'Status', 'Actions'],
             list.map((key) => [
               key.label,
               el('code', {}, key.prefix),

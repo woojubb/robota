@@ -256,7 +256,11 @@ export async function connections(project: IProjectView, tab: TTab): Promise<HTM
     editor,
     results,
     list.length === 0
-      ? el('p', { class: 'muted' }, profiles ? 'No agent profiles yet.' : 'No connections yet.')
+      ? el(
+          'p',
+          { class: 'empty-state' },
+          profiles ? 'No agent profiles yet.' : 'No connections yet.',
+        )
       : el('div', { class: 'connections' }, ...list.map(card)),
   );
 }
@@ -332,12 +336,18 @@ function form(
   const clearRow = el('label', { class: 'check' }, clear, ' Remove the stored ones');
   const addSecret = el('button', { type: 'button', class: 'secondary small' }, 'Add');
   const secretRow = (key = '') => {
-    const keyInput = el('input', { placeholder: 'name', value: key, class: 'secret-name' });
+    const keyInput = el('input', {
+      placeholder: 'name',
+      value: key,
+      class: 'secret-name',
+      attrs: { 'aria-label': 'Secret name' },
+    });
     const valueInput = el('input', {
       type: 'password',
       placeholder: 'value',
       autocomplete: 'off',
       class: 'secret-value',
+      attrs: { 'aria-label': 'Secret value' },
     });
     const drop = el('button', { type: 'button', class: 'secondary small' }, 'Remove');
     const row = el('div', { class: 'row secret-row' }, keyInput, valueInput, drop);
@@ -347,7 +357,7 @@ function form(
   const secretTitle = el('span', {});
   const credentials = el(
     'div',
-    { class: 'field secrets' },
+    { class: 'pd-field secrets' },
     secretTitle,
     secretHelp,
     clearRow,
@@ -420,7 +430,7 @@ function form(
   const error = el('p', { class: 'form-error', attrs: { role: 'alert' } });
   const node = el(
     'form',
-    { class: 'stack panel' },
+    { class: 'stack pd-panel connection-editor' },
     el('h3', {}, existing ? `Edit ${existing.name}` : `New ${label}`),
     el(
       'div',
@@ -482,7 +492,11 @@ async function runTest(
   button: HTMLButtonElement,
   results: HTMLElement,
 ): Promise<void> {
-  const box = el('div', { class: 'panel' }, el('p', { class: 'muted' }, `Testing ${name}…`));
+  const box = el(
+    'div',
+    { class: 'pd-panel connection-editor' },
+    el('p', { class: 'muted' }, `Testing ${name}…`),
+  );
   results.replaceChildren(box);
   button.disabled = true;
   const id = `run-${crypto.randomUUID()}`;

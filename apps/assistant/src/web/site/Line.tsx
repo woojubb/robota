@@ -38,7 +38,7 @@ export const Drawn = ({
   children: ReactNode;
   kind?: 'plain' | 'main' | 'now' | 'quiet';
 }) => (
-  <span className="button drawn" data-kind={kind}>
+  <span className="pd-action drawn" data-kind={kind} data-pd-variant={kind === 'quiet' ? 'quiet' : undefined}>
     {children}
   </span>
 );

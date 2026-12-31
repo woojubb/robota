@@ -20,7 +20,14 @@ export function SettingsScreen() {
   const t = useWords(words);
   return (
     <div className="settings-screen">
-      <Group title={t.first.title}>
+      <nav aria-label={t.jump.label} className="settings-index">
+        {(['general', 'connections', 'account'] as const).map((topic) => (
+          <a key={topic} className="pd-action" data-pd-variant="quiet" href={`#settings-${topic}`}>
+            {t.jump[topic]}
+          </a>
+        ))}
+      </nav>
+      <Group title={t.first.title} id="settings-general">
         <PushRow />
         <MissedByMail />
         <Briefing />
@@ -34,14 +41,14 @@ export function SettingsScreen() {
         <Language />
         <Zone />
       </Group>
-      <Group title={t.browser.title}>
+      <Group title={t.browser.title} id="settings-connections">
         <BrowserHost />
       </Group>
       <ConnectionsSetting />
       <CompanionsSetting />
       <CompanionServicesSetting />
       <BrowserHandoff />
-      <Group title={t.mine.title}>
+      <Group title={t.mine.title} id="settings-account">
         <Download />
         <SignOut />
         <Leave />
@@ -50,11 +57,14 @@ export function SettingsScreen() {
   );
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  const heading = useId();
+function Group({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
+  const generated = useId();
+  const heading = id ?? generated;
   return (
     <section aria-labelledby={heading}>
-      <h2 id={heading}>{title}</h2>
+      <h2 id={heading} tabIndex={id ? -1 : undefined}>
+        {title}
+      </h2>
       {children}
     </section>
   );

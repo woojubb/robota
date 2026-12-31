@@ -33,39 +33,68 @@ export async function projectList(): Promise<HTMLElement> {
   return el(
     'section',
     { class: none ? 'project-list empty' : 'project-list' },
-    el('h1', {}, none ? 'Create a project' : 'Projects'),
-    none
-      ? el(
-          'p',
-          { class: 'lead' },
-          'A project holds its own keys, limits and usage. Make one for each thing you build.',
-        )
-      : el(
-          'ul',
-          { class: 'project-rows' },
-          ...projects.map((project) =>
-            el(
-              'li',
-              {},
-              el(
-                'a',
-                { href: `#/projects/${project.id}` },
-                icon('folder'),
-                el('strong', {}, project.name),
-                el(
-                  'span',
-                  { class: 'project-capacity muted' },
-                  `${count(effectiveLimits(project).maxConcurrentRuns, 'run')} at a time · ${count(effectiveLimits(project).dailyUnitLimit, 'unit')} per capability per day`,
-                ),
-                projectStatus(project),
-                icon('chevron'),
-              ),
-            ),
+    ...(none
+      ? [
+          icon('folder'),
+          el('h1', {}, 'Create a project'),
+          el(
+            'p',
+            { class: 'lead' },
+            'A project holds its own keys, limits and usage. Make one for each thing you build.',
           ),
-        ),
+        ]
+      : directory(projects)),
     create,
     message,
   );
+}
+
+function directory(projects: readonly IProjectView[]): HTMLElement[] {
+  const rows = projects.map((project) =>
+    el(
+      'li',
+      {},
+      el(
+        'a',
+        { href: `#/projects/${project.id}` },
+        icon('folder'),
+        el('strong', {}, project.name),
+        el(
+          'span',
+          { class: 'project-capacity muted' },
+          `${count(effectiveLimits(project).maxConcurrentRuns, 'run')} at a time · ${count(effectiveLimits(project).dailyUnitLimit, 'unit')} per capability per day`,
+        ),
+        projectStatus(project),
+        icon('chevron'),
+      ),
+    ),
+  );
+  const list = el('ul', { class: 'project-rows pd-panel' }, ...rows);
+  const search = el('input', {
+    type: 'search',
+    placeholder: 'Find a project',
+    attrs: { 'aria-label': 'Find a project' },
+  });
+  const matches = el('p', { class: 'project-matches muted', attrs: { role: 'status' } });
+  search.oninput = () => {
+    const term = search.value.trim().toLowerCase();
+    let found = 0;
+    rows.forEach((row, index) => {
+      row.hidden = !projects[index]!.name.toLowerCase().includes(term);
+      if (!row.hidden) found += 1;
+    });
+    list.hidden = found === 0;
+    matches.textContent = !term
+      ? ''
+      : found
+        ? count(found, 'matching project')
+        : 'No matching projects. Try a different name.';
+  };
+  return [
+    el('header', { class: 'row between' }, el('h1', {}, 'Projects'), projects.length > 1 && search),
+    matches,
+    list,
+  ];
 }
 
 const projectStatus = (project: IProjectView): HTMLElement =>
@@ -141,6 +170,7 @@ export async function projectPage(
           'a',
           {
             href: `#/projects/${id}/${key}`,
+            class: 'pd-nav-item',
             ...(key === current ? { attrs: { 'aria-current': 'page' } } : {}),
           },
           icon(key),

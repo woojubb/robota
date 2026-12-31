@@ -5,7 +5,7 @@ import { MEMORY_TOPICS, type IMemoryView } from '../../shared/contract';
 import { useDesk } from '../app/desk';
 import { fill, useWords } from '../app/words';
 import { words } from '../messages/memory';
-import { Button } from '../ui';
+import { Button, Icon } from '../ui';
 import { AddMemory } from './AddMemory';
 import { Fact } from './Fact';
 import { findMemories } from './find';
@@ -26,20 +26,26 @@ export function MemoryScreen() {
   const some = memories.length > 0;
   const intro = profile.callMe ? fill(t.introNamed, { name: profile.callMe }) : t.intro;
   return (
-    <div className="memory-screen">
+    <div className="memory-screen" data-empty={!some || undefined}>
+      {!some ? <Icon name="memory" /> : null}
       <p className="memory-intro">{some ? intro : t.empty}</p>
       <div className="memory-top">
         {some ? (
-          <input
-            className="input"
-            type="search"
-            aria-label={t.find}
-            placeholder={t.find}
-            value={sought}
-            onChange={(event) => setSought(event.target.value)}
-          />
+          <div className="memory-search">
+            <Icon name="search" />
+            <input
+              className="pd-input"
+              type="search"
+              aria-label={t.find}
+              placeholder={t.find}
+              value={sought}
+              onChange={(event) => setSought(event.target.value)}
+            />
+          </div>
         ) : null}
-        <Button onClick={() => setOpen({ kind: 'add' })}>{t.add}</Button>
+        <Button kind="main" onClick={() => setOpen({ kind: 'add' })}>
+          {t.add}
+        </Button>
       </div>
       <p role="status" className={found.length > 0 || !some ? 'hidden-words' : 'memory-none'}>
         {sought.trim() && some

@@ -51,7 +51,7 @@ export function CallMe() {
           }}
         >
           <input
-            className="input"
+            className="pd-input"
             aria-labelledby={label}
             value={typed ?? name}
             maxLength={LIMITS.nameChars}

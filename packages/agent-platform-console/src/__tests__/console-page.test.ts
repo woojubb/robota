@@ -289,6 +289,49 @@ describe('a button that asks once more', () => {
   });
 });
 
+describe('the signed-in workspace', () => {
+  it('filters projects by name without another request or changes to the new-project form', async () => {
+    const page = await browser();
+    await page.signUp();
+    const research = await page.client.createProject('Research');
+    await page.client.createProject('Helpdesk');
+    await page.load('#/projects');
+    await showing('Helpdesk');
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const before = page.sent('GET /v1/projects');
+    const filter = (query: string) => {
+      search.value = query;
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+      return [...document.querySelectorAll<HTMLAnchorElement>('li:not([hidden]) > a')].map(
+        (item) => item.hash,
+      );
+    };
+    type('New project', 'Upcoming');
+    expect(filter('  RESEA ')).toEqual([`#/projects/${research.id}`]);
+    expect(filter('missing')).toEqual([]);
+    expect(main()).toContain('No matching projects');
+    expect(filter('')).toHaveLength(2);
+    expect(control('New project').value).toBe('Upcoming');
+    expect(page.sent('GET /v1/projects')).toBe(before);
+  });
+
+  it('announces the new project tab and returns to the public palette on sign-out', async () => {
+    const page = await browser();
+    await page.signUp();
+    const { id } = await page.client.createProject('Research');
+    await page.load('#/');
+    await showing('Research');
+    expect(document.documentElement.dataset.pdPalette).toBe('graphite');
+    expect(document.querySelector('#nav [aria-current="page"]')?.textContent).toBe('Projects');
+    await go(`#/projects/${id}/keys`, 'No keys yet');
+    expect(document.title).toContain('API keys · Research');
+    expect(document.activeElement?.textContent).toBe('API keys');
+    await go('#/account', 'Sign out');
+    button('Sign out').click();
+    await seen(() => expect(document.documentElement.dataset.pdPalette).toBeUndefined());
+  });
+});
+
 describe('an impatient person', () => {
   it('gets one project for two clicks, and stays on a page they went to since', async () => {
     const page = await browser();

@@ -31,7 +31,7 @@ function Entry({ session, onSignedIn, resumes = false }: IEntryProps) {
       </div>
       {signedIn ? (
         <div>
-          <a className="button" data-kind="main" href={APP}>
+          <a className="pd-action" data-pd-variant="primary" href={APP}>
             {frame.open}
           </a>
           <p>{hero.welcome}</p>

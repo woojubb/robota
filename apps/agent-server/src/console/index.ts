@@ -3,14 +3,14 @@ import { hostedDirectory } from '../hosted.js';
 import { capabilityDetails } from './guides.js';
 import { offerOf } from './offer.js';
 
-export const CONSOLE_TITLE = 'Robota Platform';
+export const PLATFORM_NAME = 'Robota Platform';
 
 /** Both public hosts describe the same service. Only the browser host serves its pages. */
 export function presentation(browser?: { apiUrl?: string; links?: IConsoleLinks }) {
   return {
-    clientName: CONSOLE_TITLE,
+    clientName: PLATFORM_NAME,
     capabilityDetails,
-    ...(browser ? { assets: consoleAssets({ title: CONSOLE_TITLE, ...browser }) } : {}),
+    ...(browser ? { assets: consoleAssets({ ...browser, title: 'Robota Console' }) } : {}),
   };
 }
 

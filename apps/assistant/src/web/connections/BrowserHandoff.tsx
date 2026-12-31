@@ -28,7 +28,7 @@ function Destination({ url, review }: { url: URL; review?: boolean }) {
 function Visit({ url, label }: { url: URL; label: string }) {
   return (
     <a
-      className="button"
+      className="pd-action"
       data-kind="main"
       href={url.href}
       target="_blank"
@@ -132,7 +132,7 @@ export function BrowserHandoff() {
         <Button type="submit">{t.prepare}</Button>
       </form>
       {link ? (
-        <div className="companions-code">
+        <div className="pd-panel card companions-code">
           <Destination url={link} />
           <div className="companions-actions">
             <Visit url={link} label={t.open} />

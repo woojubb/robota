@@ -87,7 +87,12 @@ function firstRun(project: IProjectView, usage: IUsageView, hasKey: boolean): HT
   const node = el(
     'div',
     { class: 'first-run' },
-    el('h2', {}, 'Get your first answer'),
+    el(
+      'header',
+      { class: 'row between' },
+      el('h2', {}, 'Get your first answer'),
+      link(`#/projects/${project.id}/playground`, 'Use the playground', 'button secondary'),
+    ),
     ended
       ? el(
           'p',
@@ -101,13 +106,6 @@ function firstRun(project: IProjectView, usage: IUsageView, hasKey: boolean): HT
       step('Issue a key', keyStep),
       step('Run this command', commandHelp, command),
       step('Watch the run', watched),
-    ),
-    el(
-      'p',
-      { class: 'muted' },
-      'Prefer to work in your browser? ',
-      link(`#/projects/${project.id}/playground`, 'Use the playground', 'text-link'),
-      ' to start your first run.',
     ),
   );
   let seen: string | undefined;
@@ -156,7 +154,7 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
     { class: 'today' },
     el(
       'dl',
-      { class: 'project-metrics' },
+      { class: 'project-metrics pd-panel' },
       el(
         'div',
         {},

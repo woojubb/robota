@@ -8,7 +8,10 @@
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: var(--text-small);
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  background: var(--rail-paper);
+  font: var(--text-small)/1.6 var(--pd-mono);
 }
 .action-card h3 {
   font-size: var(--text-small);
@@ -37,6 +40,7 @@
 }
 .action-card summary {
   width: fit-content;
+  padding-block: 0.375rem;
   color: var(--ink-soft);
   font-size: var(--text-small);
   cursor: pointer;
@@ -76,6 +80,6 @@
 .action-card li::marker {
   color: var(--line);
 }
-.action-card > ul + .button {
+.action-card > ul + .pd-action {
   justify-self: start;
 }

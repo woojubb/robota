@@ -22,7 +22,15 @@ export function Button({
   type = 'button',
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: TButtonKind; 'data-first'?: '' }) {
-  return <button {...rest} type={type} className="button" data-kind={kind} />;
+  const variant = kind === 'main' || kind === 'now' ? 'primary' : kind;
+  return (
+    <button
+      {...rest}
+      type={type}
+      className="pd-action"
+      data-pd-variant={variant === 'plain' ? undefined : variant}
+    />
+  );
 }
 
 interface IFieldProps {
@@ -49,14 +57,13 @@ function Field({
   const control = id ?? own;
   const said = wrong ?? note;
   return (
-    <div className="field">
+    <div className="pd-field">
       <label htmlFor={control}>{label}</label>
       {children({ id: control, 'aria-describedby': said ? `${own}-said` : undefined })}
       {said ? (
         <small
           id={`${own}-said`}
           role={wrong ? 'alert' : undefined}
-          data-wrong={wrong ? '' : undefined}
         >
           {said}
         </small>
@@ -75,7 +82,7 @@ export function TextField({
   return (
     <Field label={label} note={note} wrong={wrong} id={id}>
       {(control) => (
-        <input {...rest} {...control} className="input" aria-invalid={wrong ? true : undefined} />
+        <input {...rest} {...control} className="pd-input" aria-invalid={wrong ? true : undefined} />
       )}
     </Field>
   );
@@ -94,7 +101,7 @@ export function TextArea({
         <textarea
           {...rest}
           {...control}
-          className="input"
+          className="pd-input"
           aria-invalid={wrong ? true : undefined}
         />
       )}
@@ -153,7 +160,7 @@ export function Dialog({
   return (
     <dialog
       ref={dialog}
-      className="dialog"
+      className="pd-dialog dialog"
       aria-labelledby={heading}
       onCancel={(event) => {
         event.preventDefault();

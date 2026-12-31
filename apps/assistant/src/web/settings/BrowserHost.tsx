@@ -15,7 +15,7 @@ export function BrowserHost() {
       title={t.server}
       note={t.scope}
       below={
-        <div className="setting-hint" id="browser-host-note">
+        <div className="pd-notice setting-hint" id="browser-host-note">
           <p>{testBrowserAllowed ? t.notice : unavailable}</p>
         </div>
       }

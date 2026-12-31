@@ -333,8 +333,8 @@ export async function playground(
   const transcript = el('ol', { class: 'transcript', attrs: { 'aria-label': 'Runs' } });
   const empty = el(
     'p',
-    { class: 'muted' },
-    'The run appears here, step by step. If it asks for one of your tools, you answer it here by hand, as your program will later.',
+    { class: 'empty-state' },
+    'Run a request to see each step here. If a tool needs your input, you can respond here.',
   );
   const submit = async () => {
     const input = read();
@@ -402,7 +402,12 @@ export async function playground(
   return el(
     'div',
     { class: 'playground' },
-    el('section', {}, el('h2', {}, icon('playground'), 'Request'), node),
+    el(
+      'section',
+      { class: 'pd-panel settings-group' },
+      el('h2', {}, icon('playground'), 'Request'),
+      node,
+    ),
     el('section', {}, el('h2', {}, icon('usage'), 'Run'), empty, transcript),
   );
 }

@@ -368,7 +368,13 @@ function answerForm(run: IRunView, action: IRunAction, send: TAnswer): HTMLEleme
     content = [shown(action.request), field('Your answer (JSON)', area)];
     read = () => JSON.parse(area.value) as unknown;
   }
-  const form = el('form', { class: 'stack answer' }, ...content, error, el('div', {}, button));
+  const form = el(
+    'form',
+    { class: 'stack pd-panel settings-group' },
+    ...content,
+    error,
+    el('div', {}, button),
+  );
   restoreDraft(action.id, form);
   // What depends on a decision follows the one put back.
   for (const choice of form.querySelectorAll('select')) choice.dispatchEvent(new Event('change'));

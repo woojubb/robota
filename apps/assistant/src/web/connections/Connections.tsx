@@ -354,7 +354,7 @@ function Connection({
   }
 
   return (
-    <article className="connection-card card" aria-label={connection.name}>
+    <article className="pd-panel connection-card card" aria-label={connection.name}>
       <div className="connection-heading">
         <div>
           <h3>{connection.name}</h3>
