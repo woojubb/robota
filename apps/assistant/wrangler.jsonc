@@ -62,6 +62,7 @@
     "CODES_FROM": "assistant@mail.robota.io",
     "POST_FROM": "desk@post.robota.io",
     "SIGN_UP": "open",
+    "TEST_BROWSER_AUDIENCE": "signed-in",
     "PUSH_PUBLIC_KEY": "BKRkeZyr2oLB0g9vIomaou9GNbT10QycU8IVLEnadpkVxu-kMFIZJH9ChG6JSotUmpQTlZhtkh_dejeG-PkznK0",
     // What the platform project's day is worth in units: change it together with the project's limit.
     "DAILY_UNITS": "12000000",

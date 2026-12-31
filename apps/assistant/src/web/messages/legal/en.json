@@ -1,7 +1,7 @@
 {
-  "updated": "In effect from December 28, 2026.",
   "other": "See also",
   "terms": {
+    "updated": "In effect from December 28, 2026.",
     "title": "Terms of service",
     "intro": "What you and we hold to while you use Desk. Desk is a personal AI assistant run by Robota.",
     "sections": [
@@ -81,6 +81,7 @@
     ]
   },
   "privacy": {
+    "updated": "In effect from December 31, 2026.",
     "title": "Privacy policy",
     "intro": "What Desk keeps, why, for how long, and how to delete it. We do not sell personal data, show ads, or use tracking cookies.",
     "sections": [
@@ -117,6 +118,7 @@
           "Vercel (AI Gateway) and, behind it, the model company Anthropic process the same parts to write the answer. We send them with the setting that they are not kept afterwards.",
           "For web lookups in a conversation, Parallel or Perplexity get search words through the same gateway. Desk leaves out your email address and the names it knows.",
           "When Desk opens a public page, it requests the page and some styles, images and scripts from that site. Scripts run in an isolated browser without internet access. For a site search, the site receives the quoted term in a search URL. The model sees page text and links. When you ask to inspect a screen or click, it may also see each public page screenshot and choose a visible control. Desk cannot see your device screen. Previews disappear from chat within five minutes. Captures can remain in platform run records until deleted. With “Continue in my browser”, you sign in, submit forms or pay directly on the site. Keep private links, passwords and payment information out of chat.",
+          "If you choose Linux for public browsing, Desk sends the public page address, content, checked resources and clicks to the operator’s shared Linux test server. Private sign-in tabs stay on their existing service.",
           "When you start remote control, Cloudflare runs a separate browser and processes the address and your input. Session recording is off. You can share a single reviewed screenshot and approve a suggested click. Starting an AI task sends the task and successive screenshots to the model. AI can follow links and scroll automatically until it finishes, needs your help, or you take over. Screenshots include visible details even after sign-in. Hide readable passwords or verification codes before sharing or resuming. The platform may keep submitted data until the run is deleted.",
           "For weather in South Korea, the Korea Meteorological Administration (KMA) receives the requested city’s grid coordinates and the time of the weather report. MET Norway may receive the city’s coordinates for a fallback forecast. Desk reports missing observations as an error and never substitutes a forecast.",
           "If your version of Desk offers temporary web search and you choose to use it, Brave receives only the query you submit there. Desk counts requests. Your query and results stay out of AI requests and saved records and disappear when you close the search window.",

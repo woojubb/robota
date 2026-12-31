@@ -10,13 +10,14 @@ const grant = 's'.repeat(43);
 const body = { browserHost: 'test' };
 const select = (s: ReturnType<typeof stage>) => s.request('PATCH /profile', { body });
 
-function person(endUser: string, users: string, email = 'person@example.org', access = grant) {
+function person(endUser: string, users: string, email = 'person@example.org', access = grant, audience?: string) {
   const env = {
     PLATFORM_URL: 'https://platform.test',
     PLATFORM_KEY: 'key',
     PUBLIC_URL: 'https://desk.test',
     TEST_BROWSER_ACCESS: access,
     TEST_BROWSER_USERS: users,
+    TEST_BROWSER_AUDIENCE: audience,
   } as IEnv;
   const host = createHost(env, () => ({ person: 'object', endUser }), () => undefined);
   const s = stage({ opened: false, host: { testBrowserAllowed: (email) => host.testBrowserAllowed?.(email) === true } });
@@ -25,6 +26,35 @@ function person(endUser: string, users: string, email = 'person@example.org', ac
 }
 
 describe('where public web pages render', () => {
+  it('offers every signed-in person a choice without changing any saved preference', async () => {
+    const a = person('first', 'delivery-check', 'first@example.org', grant, 'signed-in');
+    const b = person('second', '', 'second@example.org', grant, 'signed-in');
+    const initial = { browserHost: 'managed', testBrowserAllowed: true };
+    expect((await a.request('GET /start')).body).toMatchObject({ profile: initial });
+    expect((await select(a)).status).toBe(200);
+    a.restart();
+    expect(a.ports.profile.get()).toMatchObject({ ...body, testBrowserAllowed: true });
+    expect((await b.request('GET /start')).body).toMatchObject({ profile: initial });
+    const input = { words: 'Open https://example.org', searches: 1 };
+    expect(a.ports.agent.compose(input).request.web?.browserHost).toBe('test');
+    expect(b.ports.agent.compose(input).request.web).not.toHaveProperty('browserHost');
+    expect((await select(b)).status).toBe(200);
+    expect((await a.request('PATCH /profile', { body: { browserHost: 'managed' } })).status).toBe(200);
+    expect(b.ports.profile.get().browserHost).toBe('test');
+  });
+
+  it.each([
+    ['blank identity', ' ', grant, 'signed-in'],
+    ['absent grant', 'member', '', 'signed-in'],
+    ['invalid grant', 'member', ' '.repeat(43), 'signed-in'],
+    ['unknown audience', 'member', grant, '*'],
+    ['disabled audience', 'member', grant, 'off'],
+  ])('refuses test selection with %s even if previously listed', async (_name, id, access, audience) => {
+    const s = person(id, 'member', undefined, access, audience);
+    expect((await select(s)).status).toBe(403);
+    expect(s.ports.profile.get().browserHost).toBe('managed');
+  });
+
   it('upgrades a signed-in person with managed browsing and keeps their settings', async () => {
     const s = stage();
     await s.request('PATCH /profile', { body: { callMe: 'Mina' } });

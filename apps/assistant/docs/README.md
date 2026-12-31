@@ -92,21 +92,28 @@ back by itself.
 ## Browser views in a conversation
 
 Choose **Settings → Public web browsing → Browser server** before starting a task. The managed
-service is the default. An approved account can choose **Linux · Test**. This sends the public
+service is the default. Everyone signed in to hosted Desk can choose **Linux · Test**. This sends the public
 page URL, document, checked assets and browser interactions to the operator's test server. The
 choice follows the account on other devices. It does not move the conversation, model execution,
 search service or private sign-in tabs. Check the server shown by the composer before sending.
-An outage never moves browser work to another server. If test access ends, select the managed
-service explicitly to resume public browsing.
+Each public browser task uses a separate container. The production service permits up to three
+managed browser containers or ten on the Linux host. These are upper bounds for each host.
+A busy or offline server never moves browser work to another server. If test access ends,
+select the managed service explicitly to resume public browsing.
 
 Operators should verify the isolated renderer and the platform's test route before enabling this
-choice. Configure the matching server-only grant in `TEST_BROWSER_ACCESS` and an exact comma-separated
-list of opaque platform end user IDs in `TEST_BROWSER_USERS`. The special entry `delivery-check`
-permits only the reserved live-check account. A missing grant, an empty list or a wildcard grants
-no access. Keep the identifiers and grant out of public configuration. To withdraw access, remove
-the matching entry. Allow previously accepted runs to finish or stop them separately. Restore
-the managed preference on the check account after verification. Leave the newer profile schema
-in place when disabling the feature.
+choice. Configure the matching server-only grant in `TEST_BROWSER_ACCESS`. Without a valid
+grant no account can select Linux. Set `TEST_BROWSER_AUDIENCE` separately in each environment.
+
+| Setting | Who can select Linux |
+|---|---|
+| `signed-in` | All signed-in accounts, as configured in production. Each person must opt in. |
+| Omitted | Only exact opaque end user IDs in the comma-separated `TEST_BROWSER_USERS` list. The `delivery-check` entry names the reserved check account. Wildcards do not expand the list. |
+| `off` or any other value | Nobody, including listed accounts. |
+
+Keep identifiers and the grant out of public configuration. To restrict access, remove the audience
+setting and check the list, or set `off` to pause all test access. Let previously accepted runs finish
+or stop them separately. Keep the current profile schema and saved preferences intact.
 
 Ask to see a public HTTPS page or to follow a link on it. Desk can also search for the page first.
 Two page views per answer are shared with ordinary page reading. For a visual request like
