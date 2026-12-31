@@ -290,6 +290,62 @@ describe('a button that asks once more', () => {
 });
 
 describe('the signed-in workspace', () => {
+  it('applies remote tab access only to the chosen project and keeps the saved choice on reload', async () => {
+    const page = await browser();
+    await page.signUp();
+    const first = await page.client.createProject('Research');
+    const second = await page.client.createProject('Helpdesk');
+    const access = () => control<HTMLSelectElement>('Website access');
+    await page.load(`#/projects/${first.id}/settings`);
+    await showing('Delete this project');
+    expect(access().value).toBe('application');
+    expect(main()).toMatch(/tracking/);
+    const path = `PUT /v1/projects/${first.id}/remote-browser`;
+    const deliver = page.hold(path);
+    access().value = 'web';
+    button('Save access').click();
+    button('Save access').click();
+    await go(`#/projects/${second.id}/settings`, 'Helpdesk');
+    deliver();
+    await seen(() => expect(status()).toContain('Access saved for Research'));
+    expect(page.sent(path)).toBe(1);
+    expect(location.hash).toBe(`#/projects/${second.id}/settings`);
+    expect(access().value).toBe('application');
+    await page.load(`#/projects/${first.id}/settings`);
+    await showing('Delete this project');
+    expect(access().value).toBe('web');
+    for (const choice of ['origin', 'application']) {
+      access().value = choice;
+      button('Save access').click();
+      await seen(() => expect(status()).toContain('Access saved for Research'));
+      await page.load();
+      await showing('Delete this project');
+      expect(access().value).toBe(choice);
+    }
+  });
+
+  it('reports a refused change inline when an operator has lost the project', async () => {
+    const page = await browser();
+    await page.signUp();
+    await page.host.accounts.setRole((await page.client.account()).id, 'admin');
+    await page.client.openSession(EMAIL, PASSWORD);
+    const { id } = await page.client.createProject('Research');
+    await page.load(`#/projects/${id}/settings`);
+    await showing('Operator controls');
+    const access = control<HTMLSelectElement>('Website access');
+    await page.client.deleteProject(id);
+    access.value = 'web';
+    button('Save access').click();
+    await seen(() =>
+      expect(access.form?.querySelector('[role="alert"]')?.textContent).toContain(
+        'Project not found',
+      ),
+    );
+    expect(access.disabled).toBe(false);
+    expect(button('Save access').disabled).toBe(false);
+    expect(status()).not.toMatch(/Access saved/);
+  });
+
   it('filters projects by name without another request or changes to the new-project form', async () => {
     const page = await browser();
     await page.signUp();

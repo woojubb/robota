@@ -11,7 +11,7 @@ import { useDesk } from '../app/desk';
 import { nextDay } from '../app/times';
 import { fill, useLocale, useWords } from '../app/words';
 import { ContinueInBrowser } from '../connections/BrowserHandoff';
-import { writtenDestination } from '../connections/browser-destination';
+import { personDestination } from '../connections/browser-destination';
 import { words } from '../messages/thread';
 import { Icon } from '../ui';
 import { whenWords } from './line';
@@ -54,7 +54,7 @@ export function Box({ starting, box, onSent, onPage }: IBoxProps) {
   const { say, kept, profile } = useDesk();
   const [text, setText] = useState(() => kept.read().draft);
   const id = useId();
-  const destination = writtenDestination(text);
+  const destination = personDestination(text);
   const browser = useWords(words).browser;
   const paused = profile.browserHost === 'test' && !profile.testBrowserAllowed;
   const renderer = paused

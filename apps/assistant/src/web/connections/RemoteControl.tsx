@@ -70,7 +70,10 @@ function Live({
   return (
     <div className="remote-live">
       <div className="remote-toolbar">
-        <strong dir="ltr">{origin}</strong>
+        <div className="remote-origin">
+          <span>{t.startingSite}</span>
+          <strong dir="ltr">{origin}</strong>
+        </div>
         <span role="timer" aria-label={t.remaining} dir="ltr">
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </span>
@@ -142,7 +145,7 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
     setStage('starting');
     try {
       const result = await call('POST /remote-browser', {
-        body: { action: 'start', url: url.href, control },
+        body: { action: 'start', url: url.href, control, network: 'web' },
         signal: AbortSignal.timeout(25_000),
       });
       if (active.current !== control) {
@@ -183,7 +186,9 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
           {address}
           {stage === 'review' ? (
             <>
-              <p>{t.separate}</p>
+              <p>{t.fresh}</p>
+              <p>{t.web}</p>
+              <p>{t.originOnly}</p>
               <p>{t.privacy}</p>
               <p>{t.safety}</p>
               <div className="actions">

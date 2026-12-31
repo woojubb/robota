@@ -1,1 +1,1 @@
-export { checkedAddress, previewDestination, writtenDestination } from '../../shared/browser-destination';
+export { checkedAddress, previewDestination, personDestination } from '../../shared/browser-destination';

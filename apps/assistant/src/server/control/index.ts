@@ -95,14 +95,22 @@ export function createControl(core: ICore, host: IHost) {
     });
   }
 
-  async function open(key: IKey, url: URL): Promise<TRemoteAnswer> {
+  // Desk requests normal browsing. The project can narrow it, but an older one-host
+  // review must never acquire additional access after a platform or client update.
+  async function reviewedNetwork(): Promise<'origin' | 'web' | undefined> {
+    const { network } = await within(6_000, host.platform.remoteBrowserNetwork());
+    if (network === 'origin') return 'origin';
+    if (network === 'application' || network === 'web') return 'web';
+    return undefined;
+  }
+
+  async function open(key: IKey, url: URL, webReviewed: boolean): Promise<TRemoteAnswer> {
     const owner = host.person();
     if (leaving || !owner || !browser || !host.sessionCurrent) return { status: 'unavailable' };
     const expires = core.now() + REMOTE_MS;
     const reserved = core.change(() => {
       if (!remember(key)) return 'closed';
       if (held() || closing) return 'busy';
-      if (!core.takeToday('remoteBrowsers', DAY_LIMIT)) return 'limit';
       sql.run(
         'INSERT INTO remote_tab(one,owner,session,control,due) VALUES (1,?,?,?,?)',
         owner,
@@ -128,12 +136,17 @@ export function createControl(core: ICore, host: IHost) {
     acquiring = key;
     try {
       if (!(await host.sessionCurrent(key.session)) || !current()) return { status: 'closed' };
+      const access = webReviewed ? await reviewedNetwork() : 'origin';
+      if (!current()) return { status: 'closed' };
+      if (!access) return { status: 'unavailable' };
+      if (!core.change(() => core.takeToday('remoteBrowsers', DAY_LIMIT)))
+        return { status: 'limit' };
       if (!(await host.service.take('remoteBrowsers'))) return { status: 'limit' };
       if (!current() || !(await host.sessionCurrent(key.session)) || !current())
         return { status: 'closed' };
       // Reserve synchronously before any external call. A cancellation while acquiring
       // holds the row until even a late provider id can be registered and closed.
-      const id = await browser.acquire(url.hostname);
+      const id = await browser.acquire(url, access);
       if (!owns(key)) {
         // The object was replaced while acquiring. No viewer was ever created.
         await within(CLOSE_MS, browser.close(id));
@@ -148,6 +161,9 @@ export function createControl(core: ICore, host: IHost) {
         ),
       );
       if (acquiring === key) acquiring = undefined;
+      // Check the project again before sending a URL to a browser without a hostname filter.
+      if (current() && access === 'web' && (await reviewedNetwork()) !== 'web')
+        return { status: 'unavailable' };
       // A reservation can outlive the sign-in while a new browser starts. The URL has
       // not left Desk yet, so check the directory before disclosing the destination.
       if (!current() || !(await host.sessionCurrent(key.session)) || !current())
@@ -188,9 +204,12 @@ export function createControl(core: ICore, host: IHost) {
     if (typeof control !== 'string' || !UUID.test(control) || Object.keys(query).length)
       return refuse('invalid');
     const key = { session, control };
-    if (action === 'start' && Object.keys(body).length === 3) {
+    if (action === 'start') {
       const url = remoteAddress(body['url']) ?? refuse('invalid');
-      return open(key, url);
+      const fields = Object.keys(body).length;
+      if (fields === 3) return open(key, url, false);
+      if (fields !== 4 || body['network'] !== 'web') return refuse('invalid');
+      return open(key, url, true);
     }
     if (action !== 'stop') {
       const request = screenAction(body, control);

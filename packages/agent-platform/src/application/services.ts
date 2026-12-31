@@ -21,6 +21,7 @@ import type {
   IResourceQuery,
   IResourceReport,
   TAccountRole,
+  TRemoteBrowserNetwork,
 } from '../contracts/index.js';
 import type {
   IApiKey,
@@ -42,6 +43,7 @@ export interface IDirectory {
   listProjects(ownerId?: string): Promise<IProject[]>;
   getProject(id: string): Promise<IProject>;
   setLimits(id: string, limits: Partial<ILimits>): Promise<IProject>;
+  setRemoteBrowserNetwork(id: string, network: TRemoteBrowserNetwork): Promise<IProject>;
   setStatus(id: string, status: IProject['status']): Promise<IProject>;
   issueKey(projectId: string, label: string): Promise<{ key: IApiKey; secret: string }>;
   listKeys(projectId: string): Promise<IApiKey[]>;

@@ -40,10 +40,19 @@
   flex-wrap: wrap;
   gap: 0.625rem;
 }
-.remote-toolbar strong {
+.remote-origin {
   flex: 1 1 13rem;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.5rem;
   text-align: left;
   overflow-wrap: anywhere;
+}
+.remote-origin span {
+  color: var(--ink-soft);
+  font-size: var(--text-note);
 }
 .remote-toolbar [role='timer'] {
   font: var(--text-small) var(--pd-mono);

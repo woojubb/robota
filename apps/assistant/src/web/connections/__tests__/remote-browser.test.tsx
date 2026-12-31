@@ -53,6 +53,47 @@ const start = async (label = t.remote) => {
   });
 };
 
+for (const url of [
+  site,
+  new URL('https://search.naver.com/search.naver?query=weather'),
+  new URL('https://www.naver.com/'),
+]) {
+  it.each(LOCALES)(
+    `reviews web access for ${url.hostname} and labels the starting site in %s`,
+    async (locale) => {
+      const labels = words[locale].remote;
+      const { calls } = renderOnDesk(
+        <ContinueInBrowser url={url} />,
+        {},
+        { [route]: ({ body }) => ((body as { action: string }).action === 'start' ? open : closed) },
+        locale,
+      );
+      fireEvent.click(button(labels.control));
+      const review = within(screen.getByRole('dialog'));
+      expect(review.getByText(url.href)).toBeTruthy();
+      expect(review.queryByRole('list')).toBeNull();
+      expect(review.getByText(labels.fresh)).toBeTruthy();
+      expect(review.getByText(labels.web)).toBeTruthy();
+      expect(review.getByText(labels.originOnly)).toBeTruthy();
+      expect(review.getByText(labels.privacy)).toBeTruthy();
+      expect(calls).toEqual([]);
+      await act(async () => {
+        fireEvent.click(button(labels.start));
+      });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.body).toEqual({
+        action: 'start',
+        url: url.href,
+        control: expect.any(String),
+        network: 'web',
+      });
+      expect(screen.getByText(labels.startingSite)).toBeTruthy();
+      expect(screen.getByText(url.origin)).toBeTruthy();
+      expect(frame()?.src).toBe(viewer);
+    },
+  );
+}
+
 it.each(LOCALES)(
   'shows the reviewed host in a private control frame without changing the draft in %s',
   async (locale) => {
@@ -74,6 +115,8 @@ it.each(LOCALES)(
     fireEvent.click(trigger);
     const review = screen.getByRole('dialog');
     expect(within(review).getByText(site.href)).toBeTruthy();
+    expect(within(review).getByText(labels.remote.web)).toBeTruthy();
+    expect(within(review).queryByRole('list')).toBeNull();
     expect(within(review).getByText(labels.draft)).toBeTruthy();
     expect(within(review).getByText(labels.remote.privacy)).toBeTruthy();
     expect(document.activeElement).toBe(within(review).getByText(site.origin));
@@ -85,7 +128,10 @@ it.each(LOCALES)(
     expect(calls).toHaveLength(1);
     const control = (calls[0]?.body as { control: string }).control;
     expect(control).toMatch(/^[0-9a-f-]{36}$/u);
-    expect(calls[0]).toMatchObject({ route, body: { action: 'start', url: site.href, control } });
+    expect(calls[0]).toMatchObject({
+      route,
+      body: { action: 'start', url: site.href, control, network: 'web' },
+    });
     const current = screen.getByTitle<HTMLIFrameElement>(labels.remote.viewer);
     expect(current.src).toBe(viewer);
     expect(current.getAttribute('referrerpolicy')).toBe('no-referrer');

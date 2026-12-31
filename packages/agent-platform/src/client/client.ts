@@ -4,6 +4,8 @@
  */
 import {
   ROUTES,
+  REMOTE_BROWSER_NETWORKS,
+  type TRemoteBrowserNetwork,
   TERMINAL_RUN_STATUSES,
   pathFor,
   type IAnswerRunBody,
@@ -162,6 +164,16 @@ export class PlatformClient {
     return this.call(ROUTES.projectCapabilities);
   }
 
+  /** A new private tab needs an explicit decision from the configured project endpoint. */
+  async remoteBrowserNetwork(): Promise<{ network: TRemoteBrowserNetwork }> {
+    const body = await this.attempt<unknown>(ROUTES.remoteBrowserNetwork, {}, undefined, '', CALL_MS);
+    if (body && typeof body === 'object' && 'network' in body && Object.keys(body).length === 1) {
+      const network = REMOTE_BROWSER_NETWORKS.find((value) => value === body.network);
+      if (network) return { network };
+    }
+    throw new PlatformApiError('internal', 200, 'Invalid remote browser network');
+  }
+
   async listProjects(): Promise<IProjectView[]> {
     return (await this.call<{ projects: IProjectView[] }>(ROUTES.projectList)).projects;
   }
@@ -173,6 +185,9 @@ export class PlatformClient {
   }
   updateLimits(projectId: string, limits: Partial<ILimits>): Promise<IProjectView> {
     return this.call(ROUTES.projectSetLimits, { projectId }, limits);
+  }
+  setRemoteBrowserNetwork(projectId: string, network: TRemoteBrowserNetwork): Promise<IProjectView> {
+    return this.call(ROUTES.projectSetRemoteBrowserNetwork, { projectId }, { network });
   }
   suspendProject(projectId: string): Promise<IProjectView> {
     return this.call(ROUTES.projectSuspend, { projectId });
@@ -539,6 +554,7 @@ export class PlatformClient {
     try {
       response = await this.doFetch(new URL(pathFor(route, params) + query, baseUrl), {
         method: route.method,
+        ...(route === ROUTES.remoteBrowserNetwork ? { redirect: 'manual' } : {}),
         signal: AbortSignal.timeout(limitMs),
         headers: {
           ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -550,6 +566,8 @@ export class PlatformClient {
     } catch {
       throw new PlatformApiError('network', 0, 'Could not reach the server');
     }
+    if (route === ROUTES.remoteBrowserNetwork && response.ok && response.status !== 200)
+      throw new PlatformApiError('internal', response.status, 'Expected a remote browser policy');
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);

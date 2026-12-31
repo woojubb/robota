@@ -5,7 +5,7 @@ import type { TMove, TObservation, TProgress } from './remote-navigation';
 import { remoteAddress, viewerUrl } from '../shared/remote-browser';
 
 export interface IRemoteBrowser {
-  acquire(hostname: string): Promise<string>;
+  acquire(page: URL, network: 'origin' | 'web'): Promise<string>;
   view(id: string, url: URL): Promise<string>;
   snapshot(id: string): Promise<IBrowserCapture>;
   observe?(id: string): Promise<TObservation>;
@@ -43,11 +43,12 @@ export function remoteBrowser(binding: TBinding | undefined): IRemoteBrowser | u
   const opening = new Set<string>();
   const tabs = new Map<string, ReturnType<typeof remotePage>>();
   return {
-    async acquire(hostname) {
+    async acquire(page, network) {
       try {
-        if (remoteAddress('https://' + hostname + '/')?.hostname !== hostname) return unavailable();
+        const url = remoteAddress(page.href) ?? unavailable();
         const { sessionId } = await binding.acquire({
-          guardrails: { allowedDomains: [hostname] },
+          // An empty allowlist blocks even the initial request. Omit it for ordinary browsing.
+          ...(network === 'web' ? {} : { guardrails: { allowedDomains: [url.hostname] } }),
           keepAlive: 30_000,
           recording: false,
         });

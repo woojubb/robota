@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { DomainError } from '../kernel/errors.js';
 import {
   MAX_RESOURCE_DAYS,
+  REMOTE_BROWSER_NETWORKS,
+  type TRemoteBrowserNetwork,
   type IResourceEvent,
   type IResourceQuery,
   type ISupplyBudget,
@@ -37,6 +39,8 @@ const limitShape = {
 };
 /** A partial set of project limits, as the management API and the data host accept it. */
 export const partialLimits = z.object(limitShape).partial().strict();
+export const remoteBrowserNetwork = z.enum(REMOTE_BROWSER_NETWORKS);
+const browserPolicy = z.object({ network: remoteBrowserNetwork }).strict();
 const createProject = z
   .object({ name: z.string().trim().min(1).max(80), limits: partialLimits.optional() })
   .strict();
@@ -166,6 +170,8 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 export const parseCreateProject = (value: unknown): { name: string; limits?: Partial<ILimits> } =>
   parse(createProject, value);
 export const parseLimits = (value: unknown): Partial<ILimits> => parse(partialLimits, value);
+export const parseRemoteBrowserNetwork = (value: unknown): TRemoteBrowserNetwork =>
+  parse(browserPolicy, value).network;
 export const parseIssueKey = (value: unknown): { label: string } => parse(issueKey, value);
 export const parseBackup = (value: unknown): IBackupView => parse(backupBody, value);
 export const parseSubmitRun = (value: unknown): ISubmitRunBody =>
