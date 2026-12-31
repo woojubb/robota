@@ -1,25 +1,52 @@
 .settings-screen {
-  width: 100%;
-  max-width: 41.25rem;
-  margin-inline: auto;
-  padding: 0 1.125rem 3rem;
+  padding: 0 clamp(1rem, 3.25vw, 2rem) 4rem;
+}
+.settings-index {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding-block: 0.625rem;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.settings-index a {
+  padding-inline: clamp(0.375rem, 1vw, 0.875rem);
+  font-size: 0.875rem;
+}
+.settings-screen > section {
+  margin-block-start: 1.875rem;
 }
 .settings-screen > section > h2 {
-  padding: 1.5rem 0 0.375rem;
+  padding-block: 0 0.625rem;
+  font-size: var(--text-heading);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.settings-screen > section > p {
   color: var(--ink-soft);
   font-size: var(--text-small);
-  font-weight: 600;
+}
+.settings-screen > section > .pd-action,
+.settings-screen > section > form {
+  margin-top: 0.875rem;
+}
+.setting-words p {
+  font-weight: 550;
 }
 .setting {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.625rem 1rem;
-  padding: 0.8125rem 0;
+  padding: 1rem 0;
   border-top: 1px solid var(--rule);
 }
 .setting-words small {
   display: block;
+  margin-top: 0.1875rem;
   color: var(--ink-soft);
   font-size: var(--text-note);
 }
@@ -58,8 +85,6 @@
   font-weight: 400;
 }
 .setting .select-box > select {
-  min-height: 2.375rem;
-  padding-block: 0.25rem;
   font-size: var(--text-small);
 }
 .setting .select-box {
@@ -73,9 +98,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.625rem 1rem;
-  padding: 0.75rem 0.875rem;
-  border-radius: var(--radius);
-  background: var(--sunk);
+
   font-size: var(--text-small);
 }
 .setting-hint > p {
@@ -85,7 +108,7 @@
   display: flex;
   gap: 0.5rem;
 }
-.setting-name .input {
+.setting-name .pd-input {
   width: 11rem;
   min-width: 0;
 }
@@ -96,11 +119,32 @@
 }
 
 @media (max-width: 30rem) {
-  .setting:has(#browser-host-note) {
+  .settings-index a {
+    flex: 1 0 auto;
+    padding-inline: 0.3125rem;
+  }
+  .setting:has(.setting-control :is(.select, .setting-name, .choice)) {
     grid-template-columns: minmax(0, 1fr);
   }
-  .setting:has(#browser-host-note) .select {
+  .setting-control :is(.select, .setting-name, .choice, .choice-options) {
     width: 100%;
     max-width: none;
+  }
+  .setting-name .pd-input {
+    flex: 1;
+  }
+  .setting-control .select-box > select {
+    font-size: 1rem;
+  }
+}
+@media (max-height: 30rem) {
+  .settings-index {
+    position: static;
+  }
+}
+@media (height > 30rem) {
+  /* Keep both jump targets and controls reached by Shift+Tab below the sticky links. */
+  .other:has(> .settings-screen) {
+    scroll-padding-block-start: 5rem;
   }
 }

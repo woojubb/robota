@@ -56,7 +56,7 @@ export function Zone() {
       {...(differs
         ? {
             below: (
-              <div className="setting-hint">
+              <div className="pd-notice setting-hint">
                 <p>{fill(t.elsewhere, { zone: placeOf(here) })}</p>
                 <Button onClick={() => change({ zone: here })}>
                   {fill(t.take, { zone: placeOf(here) })}

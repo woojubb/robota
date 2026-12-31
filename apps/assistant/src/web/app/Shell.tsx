@@ -7,7 +7,6 @@ import { MemoryPanel, MemoryScreen } from '../memory';
 import { words } from '../messages/app';
 import { SettingsScreen } from '../settings';
 import { Conversation } from '../thread';
-import { Flight } from '../ui/Flight';
 import { FindInConversation } from '../thread/Find';
 import { addressOf, followLink, SCREENS, usePlace, type TScreen } from './address';
 import { Announcer } from './Announcer';
@@ -41,6 +40,7 @@ function Head({ screen }: { screen: TScreen }) {
         {SCREENS.map((name) => (
           <a
             key={name}
+            className="pd-nav-item"
             href={addressOf(name)}
             data-screen={name}
             aria-current={name === screen ? 'page' : undefined}
@@ -53,7 +53,6 @@ function Head({ screen }: { screen: TScreen }) {
           </a>
         ))}
       </nav>
-      <Flight />
     </header>
   );
 }
@@ -119,7 +118,7 @@ export function Shell() {
       <main ref={main} tabIndex={-1} aria-label={t[screen]}>
         <ScreenTitle screen={screen} />
         <div role="status" className="offline">
-          {offline ? <p>{t.offline}</p> : null}
+          {offline ? <p className="pd-notice">{t.offline}</p> : null}
         </div>
         <ZoneOffer />
         {/* Kept while another screen is open, with what was loaded and where one was reading. */}

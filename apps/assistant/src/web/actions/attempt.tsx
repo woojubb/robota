@@ -61,7 +61,7 @@ export function useProblemWords(): (
 
 export function Problem({ text }: { text?: string | undefined }) {
   return text ? (
-    <p className="problem" role="alert">
+    <p className="pd-notice problem" role="alert">
       {text}
     </p>
   ) : null;

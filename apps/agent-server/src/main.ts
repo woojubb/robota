@@ -10,7 +10,7 @@ import {
 import { createNodeSqliteStorage } from '@robota-sdk/agent-platform/node';
 import { egressFetch } from '@robota-sdk/agent-platform-robota';
 import { hostedCapabilities, hostedConnections, hostedDirectory } from './hosted.js';
-import { CONSOLE_TITLE, presentation } from './console/index.js';
+import { PLATFORM_NAME, presentation } from './console/index.js';
 
 import type { IServerConfig } from './config.js';
 import { bindings, composeExecutor, mcpEgress } from './executor.js';
@@ -69,7 +69,7 @@ function compose(config: IServerConfig): IComposed {
   const web = webOffer(config);
   const gateway = {
     ...presentation({}),
-    connectionKinds: hostedConnections(web, CONSOLE_TITLE, egressFetch(mcpEgress)),
+    connectionKinds: hostedConnections(web, PLATFORM_NAME, egressFetch(mcpEgress)),
     operatorTokens: config.operatorTokens,
     ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
     report,

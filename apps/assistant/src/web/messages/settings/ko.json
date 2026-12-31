@@ -1,5 +1,11 @@
 {
   "title": "설정",
+  "jump": {
+    "label": "설정 바로가기",
+    "general": "일반",
+    "connections": "연결",
+    "account": "계정"
+  },
   "saved": "저장했어요",
   "undone": "저장하지 못해서 되돌렸어요. {why}",
   "first": {

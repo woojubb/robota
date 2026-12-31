@@ -135,7 +135,7 @@ function quoteDetails(
       ['Amount due', el('strong', {}, cents(amountDueUsdCents))],
     ]),
     alert !== undefined &&
-      el('p', { class: 'notice' }, `You reached ${alert}% of the monthly free credit.`),
+      el('p', { class: 'pd-notice' }, `You reached ${alert}% of the monthly free credit.`),
     quote.unverified > 0 &&
       el(
         'p',
@@ -239,7 +239,7 @@ function budgetEditor(initial: ISettlementView, names: TNames): HTMLElement {
         );
       if (alert !== undefined)
         summary.append(
-          el('p', { class: 'notice' }, `You reached ${alert}% of this simulated budget.`),
+          el('p', { class: 'pd-notice' }, `You reached ${alert}% of this simulated budget.`),
         );
     }
     hint.textContent = project
@@ -289,7 +289,7 @@ function budgetEditor(initial: ISettlementView, names: TNames): HTMLElement {
   });
   return el(
     'section',
-    {},
+    { class: 'pd-panel settings-group' },
     el('h2', {}, 'Simulate a budget'),
     el(
       'p',
@@ -354,6 +354,7 @@ export async function budgetPage(): Promise<HTMLElement> {
   return el(
     'div',
     { class: 'supply personal-settings' },
+    link('#/account', 'Back to account', 'text-link'),
     heading,
     el('p', { class: 'muted' }, 'Billing is off. ', link('#/plan', 'See rates', 'text-link')),
     form,

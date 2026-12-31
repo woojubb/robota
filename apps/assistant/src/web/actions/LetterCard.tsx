@@ -69,7 +69,7 @@ function WaitingLetter({ action, letter, onDecided }: ILetterCardProps) {
     first: LIMITS.lettersFirstDay,
   });
   return (
-    <section className="card action-card" data-asks="" aria-labelledby={heading}>
+    <section className="pd-panel card action-card" data-asks="" aria-labelledby={heading}>
       <h3 id={heading}>{t.letter.asks}</h3>
       {editing ? (
         <LetterFields
@@ -212,7 +212,7 @@ function EndedLetter({ action, letter }: ILetterCardProps) {
   const state = action.state as keyof typeof t.letter.states;
   const went = state === 'done' || state === 'unknown';
   return (
-    <section className="card action-card" aria-label={t.letter.states[state]}>
+    <section className="pd-panel card action-card" aria-label={t.letter.states[state]}>
       <p className="action-state" role="status">
         {t.letter.states[state]}
       </p>

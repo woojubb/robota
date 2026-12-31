@@ -56,7 +56,7 @@ function Remembers() {
           ))}
         </p>
         <p>{answer}</p>
-        <div className="card facts">
+        <div className="pd-panel card facts">
           <p>{list}</p>
           <ul>
             {facts.map((fact) => (
@@ -115,7 +115,7 @@ function Asks() {
       </Moment>
       <Moment time="10:20" state="due">
         <p>{asks.answer}</p>
-        <div className="card letter" data-asks="">
+        <div className="pd-panel card letter" data-asks="">
           <p>{asks.check}</p>
           <dl>
             <dt>{asks.toLabel}</dt>

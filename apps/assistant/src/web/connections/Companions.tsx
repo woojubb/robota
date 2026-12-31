@@ -89,7 +89,7 @@ export function Companions() {
       <Problem text={loadError ? fill(t.failed, { why: explain(loadError) }) : undefined} />
       {notice ? <p role="status">{notice}</p> : null}
       {pair ? (
-        <div className="companions-code">
+        <div className="pd-panel card companions-code">
           <TextField label={t.code} value={pair.code} readOnly autoComplete="off" />
           <p>{t.expires}</p>
           <p><code>{t.command}</code></p>
@@ -99,7 +99,7 @@ export function Companions() {
       {companions === undefined && !loadError ? <p role="status">{t.loading}</p> : null}
       {companions?.length === 0 ? <p>{t.empty}</p> : null}
       {companions?.map((companion) => (
-        <div className="companions-item" key={companion.id}>
+        <div className="pd-panel card companions-item" key={companion.id}>
           <strong>{companion.name}</strong>
           <p>{t.paired}</p>
           <Button kind="danger" onClick={() => void revoke(companion.id)} disabled={busy}>

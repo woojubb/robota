@@ -372,7 +372,11 @@ function contents(sections: ISection[]): HTMLElement {
     el(
       'li',
       {},
-      el('a', { href: `#/docs/${section.id}`, data: { section: section.id } }, section.title),
+      el(
+        'a',
+        { href: `#/docs/${section.id}`, class: 'pd-nav-item', data: { section: section.id } },
+        section.title,
+      ),
       section.parts ? el('ol', {}, ...section.parts.map(entry)) : null,
     );
   const list = el('ol', {}, ...sections.map(entry));

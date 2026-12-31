@@ -44,7 +44,7 @@ export function Frame({
               {siteWords[other].frame.thisLanguage}
             </a>
             {/* Both stand in the same place, so the header does not move when it is known which fits. */}
-            <a className="button stack" href={APP}>
+            <a className="pd-action stack" href={APP}>
               <span data-away={signedIn ? '' : undefined}>{frame.signIn}</span>
               <span data-away={signedIn ? undefined : ''}>{frame.open}</span>
             </a>

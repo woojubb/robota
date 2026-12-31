@@ -43,7 +43,7 @@ export function McpCard({ approval: shown }: { approval: IMcpApprovalView }) {
   }
 
   return (
-    <section className="card action-card" {...(waits ? { 'data-asks': '' } : {})} aria-labelledby={heading}>
+    <section className="pd-panel card action-card" {...(waits ? { 'data-asks': '' } : {})} aria-labelledby={heading}>
       <h3 id={heading}>{title}</h3>
       <dl>
         <dt>{t.service}</dt><dd><bdi>{approval.service}</bdi></dd>

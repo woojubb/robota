@@ -5,7 +5,7 @@ import { Problem, useAttempt, useProblemWords, type IAttempt } from '../actions/
 import { useDesk } from '../app/desk';
 import { fill, useWords } from '../app/words';
 import { words } from '../messages/agenda';
-import { Button } from '../ui';
+import { Button, Icon } from '../ui';
 import { endedLately, groupOpen, type IPlaced, type TGroup } from './groups';
 import { EntryTime } from './line';
 import { useTimes, type ITimes } from './times';
@@ -28,10 +28,17 @@ export function AgendaScreen() {
     if (kept) desk.refresh();
   }
   return (
-    <div className="agenda-screen">
+    <div className="agenda-screen" data-empty={groups.length === 0 || undefined}>
       <div className="agenda-intro">
+        {groups.length === 0 ? <Icon name="agenda" /> : null}
         <p>{groups.length > 0 ? t.intro : t.empty}</p>
-        <Action variant="primary" size="lg" onClick={() => desk.editEntry({})} label={t.add} />
+        <Action
+          variant="primary"
+          size="lg"
+          icon={<Icon name="calendar" />}
+          onClick={() => desk.editEntry({})}
+          label={t.add}
+        />
       </div>
       <Problem
         text={

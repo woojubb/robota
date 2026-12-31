@@ -3,17 +3,17 @@
   min-width: 0;
   color: var(--ink);
 }
-.visit-site > .button {
+.visit-site > .pd-action {
   max-width: 100%;
   padding-inline: 0.75rem;
   color: var(--action);
   overflow-wrap: anywhere;
 }
-.visit-site > .button span {
+.visit-site > .pd-action span {
   font-size: 1.125rem;
 }
-.turn .visit-site > .button,
-.visit-site .dialog .button {
+.turn .visit-site > .pd-action,
+.visit-site .dialog .pd-action {
   margin: 0;
   overflow-wrap: anywhere;
 }

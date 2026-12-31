@@ -20,8 +20,28 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   Object.assign(node.dataset, data);
   for (const [name, value] of Object.entries(attrs ?? {})) node.setAttribute(name, value);
   if (className) node.className = className;
+  if (tag === 'button' || (tag === 'a' && node.classList.contains('button'))) {
+    styleAction(node);
+  } else if (
+    tag === 'textarea' ||
+    tag === 'select' ||
+    (tag === 'input' && node.getAttribute('type') !== 'checkbox')
+  ) {
+    node.classList.add('pd-input');
+  }
   for (const child of children) if (child) node.append(child);
   return node;
+}
+
+/** Native controls use the same action variants as the React workspaces. */
+function styleAction(node: HTMLElement): void {
+  const classes = node.classList;
+  classes.add('pd-action');
+  const quiet = classes.contains('copy') || classes.contains('language');
+  if (quiet) node.dataset.pdVariant = 'quiet';
+  else if (classes.contains('danger')) node.dataset.pdVariant = 'danger';
+  else if (!classes.contains('secondary')) node.dataset.pdVariant = 'primary';
+  if (quiet || classes.contains('small')) node.dataset.pdSize = 'small';
 }
 
 export function svg(
@@ -51,7 +71,7 @@ export const external = (href: string, text: string, className = 'text-link'): H
 export const field = (label: string, input: HTMLElement, help?: string): HTMLLabelElement =>
   el(
     'label',
-    { class: 'field' },
+    { class: 'pd-field' },
     el('span', {}, label),
     input,
     help ? el('small', { class: 'muted' }, help) : null,
@@ -89,7 +109,7 @@ export function passwordField(
     input,
     node: el(
       'div',
-      { class: 'field' },
+      { class: 'pd-field' },
       el('label', { htmlFor: id }, label),
       el('div', { class: 'joined' }, input, show),
       help ? el('small', { class: 'muted' }, help) : null,

@@ -1,4 +1,4 @@
-.conversation-tools:has(> .button) {
+.conversation-tools:has(> .pd-action) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -9,7 +9,7 @@
   padding-top: 0;
   overflow-wrap: anywhere;
 }
-.conversation-tools > .button {
+.conversation-tools > .pd-action {
   flex-shrink: 0;
   padding-inline: 0.375rem;
   font-size: var(--text-note);

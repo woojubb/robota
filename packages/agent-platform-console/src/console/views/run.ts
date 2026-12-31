@@ -22,6 +22,7 @@ export async function runPage(project: IProjectView, runId: string): Promise<HTM
   };
   const draw = () => {
     node.replaceChildren(
+      link(`#/projects/${project.id}`, 'Back to runs', 'text-link'),
       el(
         'div',
         { class: 'run-head' },

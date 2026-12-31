@@ -52,7 +52,7 @@ export async function adminPage(): Promise<HTMLElement> {
     el('h1', {}, 'Admin'),
     el('h2', {}, count(accounts.length, 'account')),
     table(
-      ['Email', 'Role', 'Status', 'Projects', 'Joined', ''],
+      ['Email', 'Role', 'Status', 'Projects', 'Joined', 'Actions'],
       accounts.map((account) => [
         account.email,
         account.role === 'admin' ? 'Admin' : 'Member',
@@ -65,7 +65,7 @@ export async function adminPage(): Promise<HTMLElement> {
     ),
     el('h2', {}, count(projects.length, 'project')),
     projects.length === 0
-      ? el('p', { class: 'muted' }, 'No projects yet.')
+      ? el('p', { class: 'empty-state' }, 'No projects yet.')
       : table(
           ['Name', 'Owner', 'Status', 'Runs at a time', 'Daily limit'],
           projects.map((project) => [

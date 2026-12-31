@@ -57,7 +57,7 @@ export function Select({
     <label className="select">
       <span className={hideLabel ? 'hidden-words' : 'select-name'}>{label}</span>
       <span className="select-box">
-        <select {...rest}>{children}</select>
+        <select {...rest} className="pd-input">{children}</select>
       </span>
     </label>
   );

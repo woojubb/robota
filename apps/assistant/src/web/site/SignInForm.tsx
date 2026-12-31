@@ -66,7 +66,7 @@ export function SignInForm({ onSignedIn, closed, resumes = false }: ISignInFormP
     <form className="sign-in" noValidate onSubmit={(event) => void start(event)}>
       <div className="sign-in-address">
         <input
-          className="input"
+          className="pd-input"
           type="email"
           autoComplete="email"
           autoCapitalize="none"

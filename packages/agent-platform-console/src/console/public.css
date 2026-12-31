@@ -293,24 +293,12 @@
   border-inline-start: var(--border-width, thin) solid var(--rule);
 }
 .contents a {
-  display: block;
+  display: flex;
   margin-block: var(--spacing-0-5, 0.125rem);
-  padding: var(--spacing-2, 0.5rem) var(--spacing-3, 0.75rem);
-  font-size: 0.9375rem;
-  line-height: 1.4;
-  border-radius: var(--radius-element, 0.5rem);
-  text-decoration: none;
-  color: var(--muted);
+  padding-inline: var(--spacing-3, 0.75rem);
+}
+.contents .pd-nav-item:focus-visible {
   outline-offset: -0.125rem;
-}
-.contents a:hover {
-  color: var(--ink);
-  background: var(--panel);
-}
-.contents a[aria-current] {
-  color: var(--accent);
-  background: var(--soft);
-  font-weight: var(--font-weight-semibold, 600);
 }
 .guide {
   max-width: 48rem;

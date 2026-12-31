@@ -35,7 +35,7 @@ export function ManyCard({
       : t.states[action.state as Exclude<typeof action.state, 'waiting' | 'done'>];
   return (
     <section
-      className="card action-card"
+      className="pd-panel card action-card"
       {...(waits ? { 'data-asks': '' } : {})}
       aria-labelledby={heading}
     >

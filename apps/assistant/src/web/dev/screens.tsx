@@ -3,6 +3,7 @@
  * so that a browser without a window can take its picture.
  */
 import '@robota-sdk/product-design/styles.css';
+import '@robota-sdk/product-design/workspace.css';
 import { ProductTheme } from '@robota-sdk/product-design';
 import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';

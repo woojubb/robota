@@ -46,7 +46,7 @@ export function ZoneOffer() {
   }
 
   return (
-    <div className="offer">
+    <div className="pd-notice offer">
       <p>
         {fill(t.text, {
           here: nameOf(here, now, locale),

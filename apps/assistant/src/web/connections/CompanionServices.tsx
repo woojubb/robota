@@ -135,7 +135,7 @@ function CompanionService({
   }
 
   return (
-    <article className="connection-card card" aria-label={service.alias}>
+    <article className="pd-panel connection-card card" aria-label={service.alias}>
       <div className="connection-heading">
         <div>
           <h3>{service.displayName}</h3>

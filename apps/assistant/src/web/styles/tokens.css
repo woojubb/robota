@@ -1,55 +1,39 @@
-:root,
-:root [data-astryx-theme='neutral'] {
-  --pd-canvas: light-dark(#fff, #12131d);
-  --pd-panel: light-dark(#fff, #1c1e2e);
-  --pd-ink: light-dark(#191b34, #f2f2ff);
-  --pd-muted: light-dark(#626681, #b4b7d0);
-  --pd-rule: light-dark(#e6e7f1, #33354a);
-  --pd-accent: light-dark(#484ce5, #acb3ff);
-  --pd-on-accent: light-dark(#fff, #161642);
-  --pd-soft: light-dark(#eef0ff, #282b4a);
-  --pd-highlight: light-dark(#ffb675, #ffc993);
-  --pd-mark: #5052ec;
-  --pd-on-mark: #fff;
-  --rail-paper: light-dark(#f6f7fd, #171924);
-  --orchid: light-dark(#7240bb, #ccaeff);
-}
-
 :root {
   color-scheme: light dark;
   --paper: var(--pd-canvas);
+  --rail-paper: var(--pd-rail);
   --surface: var(--pd-panel);
   --sunk: var(--pd-soft);
   --ink: var(--pd-ink);
   --ink-soft: var(--pd-muted);
   --rule: var(--pd-rule);
-  --rule-strong: color-mix(in srgb, var(--ink-soft) 78%, var(--paper));
-  --line: color-mix(in srgb, var(--pd-accent) 12%, var(--pd-rule));
+  --rule-strong: var(--pd-border-control);
+  --line: var(--rule);
   --me: var(--pd-soft);
   --on-me: var(--pd-ink);
-  --now: var(--orchid);
-  --on-now: light-dark(#fff, #221537);
-  --now-tint: color-mix(in srgb, var(--orchid) 9%, var(--surface));
+  --now: var(--pd-accent);
+  --on-now: var(--pd-on-accent);
+  --now-tint: color-mix(in srgb, var(--now) 7%, var(--surface));
   --action: var(--pd-accent);
   --on-action: var(--pd-on-accent);
   --on-state: var(--pd-accent);
-  --danger: light-dark(#aa271e, #ff9b8f);
+  --danger: var(--pd-danger);
   --focus: var(--pd-accent);
-  --shadow: 0 10px 32px -12px rgb(38 43 102 / 0.19), 0 2px 6px rgb(38 43 102 / 0.05);
+  --shadow: var(--pd-shadow);
   --sans: var(--pd-font);
   --text-display: clamp(2.5rem, 1.6rem + 3vw, 4rem);
   --text-title: 1.625rem;
   --text-heading: 1.1875rem;
-  --text-body: 1.03125rem;
+  --text-body: 1rem;
   --text-small: 0.9375rem;
   --text-note: 0.8125rem;
 
-  --radius: 11px;
-  --radius-large: 18px;
+  --radius: var(--pd-radius);
+  --radius-large: var(--pd-radius-lg);
   /* Where the line of time stands, from the left edge of what it runs beside. */
   --rail: 4.25rem;
   /* The heads of the columns end on one line. */
-  --head: 4.5rem;
+  --head: 4.125rem;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
