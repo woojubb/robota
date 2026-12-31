@@ -31,7 +31,7 @@ function Speaks() {
         </div>
         <p>{told}</p>
         <div className="actions">
-          <Drawn kind="main">{example.done}</Drawn>
+          <Drawn variant="primary">{example.done}</Drawn>
           <Drawn>{example.hour}</Drawn>
           <Drawn>{example.tomorrow}</Drawn>
         </div>
@@ -125,9 +125,9 @@ function Asks() {
           </dl>
           <p>{asks.body}</p>
           <div className="actions">
-            <Drawn kind="now">{asks.send}</Drawn>
+            <Drawn variant="primary">{asks.send}</Drawn>
             <Drawn>{asks.edit}</Drawn>
-            <Drawn kind="quiet">{asks.decline}</Drawn>
+            <Drawn variant="quiet">{asks.decline}</Drawn>
           </div>
         </div>
       </Moment>

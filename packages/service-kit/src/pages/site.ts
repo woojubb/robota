@@ -76,7 +76,7 @@ export function fillShell(
 ): string {
   const base = shell.replace(NOTICES, '');
   let html = page.scripts ? base : base.replace(SCRIPTS, '');
-  html = replaceOnce(html, '<html lang="en">', `<html lang="${page.locale}">`);
+  html = replaceOnce(html, '<html lang="en"', `<html lang="${page.locale}"`);
   html = replaceOnce(html, page.headMarker, page.head);
   return replaceOnce(html, '<div id="root"></div>', `<div id="root">${page.body}</div>`);
 }

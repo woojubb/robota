@@ -1,9 +1,9 @@
-/** The conversation beside its line of time, and the box to write in. */
+/** The conversation and its composer. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 
 import type { IItem } from '../../shared/contract';
 import { addressOf, usePlace } from '../app/address';
-import { useNow, useVisible } from '../app/browser';
+import { useVisible } from '../app/browser';
 import { useDesk } from '../app/desk';
 import { longDate } from '../app/times';
 import { useLocale, useWords } from '../app/words';
@@ -36,15 +36,11 @@ function Line({ line, children }: { line: ILine; children: React.ReactNode }) {
     <li
       className="at"
       data-pos={item?.pos}
-      data-assistant={item?.who === 'assistant' ? '' : undefined}
       data-asks={asks ? '' : undefined}
       data-place={item ? '' : undefined}
       tabIndex={item ? -1 : undefined}
     >
-      <span className="time">
-        {again && !asks ? null : time}
-        {item?.who === 'assistant' ? <Icon name="spark" /> : null}
-      </span>
+      {!again || asks ? <span className="time">{time}</span> : null}
       {children}
     </li>
   );
@@ -96,10 +92,9 @@ function Earlier({ onAgain }: { onAgain: () => void }) {
   );
 }
 
-function Next() {
+function Next({ now }: { now: number }) {
   const t = useWords(words);
   const locale = useLocale();
-  const now = useNow();
   const { next, profile } = useDesk();
   return (
     <p className="next">
@@ -153,7 +148,7 @@ function useOpenedAt(toItem: (pos: number) => HTMLElement | undefined) {
   return { loadAgain, missing };
 }
 
-export function Conversation() {
+export function Conversation({ now, nextInPanel = false }: { now: number; nextInPanel?: boolean }) {
   const t = useWords(words);
   const desk = useDesk();
   const { items, unsent, turn, more, older, loadOlder, seen } = desk;
@@ -235,10 +230,9 @@ export function Conversation() {
       ) : null}
       <div className="now">
         <div>
-          <span className="time">{t.now}</span>
           <Box starting={starting} box={box} onSent={toEnd} onPage={page} />
           <div className="conversation-tools">
-            <Next />
+            {nextInPanel ? null : <Next now={now} />}
             {desk.temporarySearch && screen === 'talk' ? (
               <TemporarySearch key={desk.person} />
             ) : null}

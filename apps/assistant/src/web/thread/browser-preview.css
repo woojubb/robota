@@ -42,7 +42,7 @@
 .browser-open > span:not(.browser-picture) {
   display: block;
   padding: 0.5rem;
-  color: var(--action);
+  color: var(--pd-link);
 }
 .browser-preview img {
   max-height: min(36dvh, 18rem);

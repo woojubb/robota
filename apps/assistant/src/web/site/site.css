@@ -1,22 +1,3 @@
-/* The public introduction retains its own palette. */
-:root,
-:root [data-astryx-theme='neutral'] {
-  --pd-canvas: light-dark(#fff, #12131d);
-  --pd-panel: light-dark(#fff, #1c1e2e);
-  --pd-ink: light-dark(#191b34, #f2f2ff);
-  --pd-muted: light-dark(#626681, #b4b7d0);
-  --pd-rule: light-dark(#e6e7f1, #33354a);
-  --pd-accent: light-dark(#484ce5, #acb3ff);
-  --pd-on-accent: light-dark(#fff, #161642);
-  --pd-soft: light-dark(#eef0ff, #282b4a);
-  --pd-highlight: light-dark(#ffb675, #ffc993);
-  --pd-mark: #5052ec;
-  --pd-on-mark: #fff;
-  --pd-rail: light-dark(#f6f7fd, #171924);
-  --on-now: light-dark(#fff, #221537);
-  --now: light-dark(#7240bb, #ccaeff);
-}
-
 /* Public pages keep the same timeline and controls as the signed-in conversation. */
 @media (prefers-reduced-motion: no-preference) {
   html {
@@ -142,7 +123,7 @@ h2 {
   display: grid;
   justify-items: center;
   background: var(--sunk);
-  color: var(--action);
+  color: var(--pd-link);
   border: 1px solid transparent;
   font-weight: 600;
 }

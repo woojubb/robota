@@ -46,7 +46,7 @@
   transform: rotate(180deg);
 }
 .projects-back:hover {
-  color: var(--accent);
+  color: var(--link);
   text-decoration: underline;
 }
 .project-rail h1 {
@@ -87,6 +87,7 @@
   margin-block: 6vh;
 }
 .project-list.empty > .glyph {
+  color: var(--accent);
   height: 2.5rem;
   width: 2.5rem;
 }
@@ -117,13 +118,14 @@
   text-decoration: none;
 }
 .project-rows a:is(:hover, :focus-visible) {
-  background: var(--sunk);
+  color: var(--link);
+  background: var(--soft);
   outline-offset: -0.1875rem;
 }
 .project-rows a > :is(.glyph, .badge) {
   grid-row: 1 / 3;
 }
-.project-rows .glyph:first-child {
+.project-rows a > .glyph:first-child {
   grid-column: 1;
   color: var(--accent);
   inline-size: 2.625rem;
@@ -132,7 +134,7 @@
   background: var(--soft);
   border-radius: var(--pd-radius);
 }
-.project-rows .glyph:last-child {
+.project-rows a > .glyph:last-child {
   grid-column: 4;
   color: var(--muted);
 }
@@ -196,7 +198,7 @@
   inline-size: 1.75rem;
   block-size: 1.75rem;
   background: var(--soft);
-  color: var(--accent);
+  color: var(--link);
   border-radius: var(--radius-full, 50%);
   font: 600 0.875rem var(--mono);
 }
@@ -225,8 +227,20 @@
   border-inline-start: var(--project-line);
 }
 .project-metrics dt {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2, 0.5rem);
   font-size: 0.875rem;
   color: var(--muted);
+}
+.project-metrics .glyph {
+  color: var(--accent);
+}
+.project-metrics > div:last-child .glyph {
+  color: var(--wait);
+}
+.project-metrics > div:first-child dd {
+  color: var(--link);
 }
 .project-metrics dd,
 .usage .cost-total {
@@ -255,6 +269,10 @@
   justify-content: space-between;
   gap: var(--spacing-1, 0.25rem) var(--spacing-3, 0.75rem);
 }
+.meters code {
+  color: var(--link);
+  font-weight: 600;
+}
 .today .muted {
   font-size: 0.875rem;
 }
@@ -268,6 +286,9 @@
   display: block;
   height: 100%;
   background: var(--accent);
+}
+.meter:not([aria-valuenow='0']) .bar {
+  min-width: 1px;
 }
 .bar.full {
   background: var(--danger);
@@ -309,11 +330,11 @@
   align-items: center;
   gap: var(--spacing-3, 0.75rem);
   border-radius: var(--project-radius);
-  background: var(--sunk);
+  background: var(--soft);
   padding: var(--project-inset);
 }
 .usage .cost-total {
-  color: var(--accent);
+  color: var(--link);
 }
 .usage .cost-total small {
   font-size: 0.875rem;
@@ -323,7 +344,7 @@
 .empty-state {
   text-align: center;
   padding: var(--spacing-8, 2rem) var(--project-inset);
-  background: var(--sunk);
+  background: var(--soft);
   border-radius: var(--pd-radius-lg);
   color: var(--muted);
   text-wrap: pretty;
@@ -424,7 +445,7 @@
   .project-rows .project-capacity {
     grid-column: 1 / -1;
   }
-  .project-rows .glyph {
+  .project-rows a > .glyph {
     display: none;
   }
   .project-metrics {
@@ -433,6 +454,7 @@
   }
   .project-metrics > div {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--spacing-2, 0.5rem);
     align-items: center;
     justify-content: space-between;

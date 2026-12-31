@@ -3,9 +3,15 @@ import type { IAccountView } from '@robota-sdk/agent-platform/client';
 import { confirmButton } from '../confirm.js';
 import { el, instant, link, table } from '../dom.js';
 import { count, effectiveLimits } from '../format.js';
+import { badge } from '../icons.js';
 import { client, goOn, guard, state } from '../state.js';
+import { projectStatus } from './projects.js';
 
-const STATUS = { active: 'Active', unconfirmed: 'Not confirmed', disabled: 'Disabled' } as const;
+const STATUS = {
+  active: () => badge('succeeded', 'Active'),
+  unconfirmed: () => badge('requires_action', 'Not confirmed'),
+  disabled: () => badge('failed', 'Disabled'),
+};
 
 export async function adminPage(): Promise<HTMLElement> {
   const [accounts, projects] = await Promise.all([client.listAccounts(), client.listProjects()]);
@@ -56,7 +62,7 @@ export async function adminPage(): Promise<HTMLElement> {
       accounts.map((account) => [
         account.email,
         account.role === 'admin' ? 'Admin' : 'Member',
-        STATUS[account.status],
+        STATUS[account.status](),
         String(owned(account)),
         instant(account.createdAt),
         actions(account),
@@ -71,7 +77,7 @@ export async function adminPage(): Promise<HTMLElement> {
           projects.map((project) => [
             link(`#/projects/${project.id}`, project.name, 'text-link'),
             project.ownerId ? (owner.get(project.ownerId) ?? project.ownerId) : 'An operator',
-            project.status === 'active' ? 'Active' : 'Suspended',
+            projectStatus(project),
             String(effectiveLimits(project).maxConcurrentRuns),
             effectiveLimits(project).dailyUnitLimit.toLocaleString('en-US'),
           ]),

@@ -119,9 +119,7 @@
   justify-content: center;
   gap: clamp(1.25rem, 4vh, 2.5rem);
   padding: clamp(1.5rem, 5vw, 5rem);
-  background:
-    linear-gradient(145deg, var(--sunk), transparent 65%),
-    color-mix(in srgb, var(--action) 10%, var(--paper));
+  background: linear-gradient(145deg, var(--sunk), var(--now-tint));
 }
 .sign-in-screen .flight {
   display: block;
@@ -147,7 +145,7 @@
   display: block;
 }
 .sign-in-promise span:last-child {
-  color: var(--action);
+  color: var(--pd-link);
 }
 .sign-in-screen section {
   width: min(100%, 33rem);
