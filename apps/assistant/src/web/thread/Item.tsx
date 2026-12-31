@@ -2,12 +2,25 @@
 import { oneLine } from '@robota-sdk/service-kit/web';
 import { memo, useState } from 'react';
 
-import type { IBrowserPreview, IEntryInput, IItem, INamedMemory } from '../../shared/contract';
-import { readingDestination, readingFocus, readingURL } from '../../shared/requested-site';
+import type {
+  IBrowserPreview,
+  IEntryInput,
+  IItem,
+  INamedMemory,
+  TCard,
+} from '../../shared/contract';
+import {
+  READING_CONTEXT_MS,
+  readingDate,
+  readingDestination,
+  readingFocus,
+  readingURL,
+} from '../../shared/requested-site';
 import { ActionCard } from '../actions';
 import { McpCard } from '../actions/McpCard';
 import { EntryCard } from '../agenda';
 import { addressOf } from '../app/address';
+import { useDesk } from '../app/desk';
 import { fill, useWords } from '../app/words';
 import { ContinueInBrowser } from '../connections/BrowserHandoff';
 import { previewDestination, personDestination } from '../connections/browser-destination';
@@ -56,10 +69,39 @@ function Sources({ sources }: { sources: NonNullable<IItem['sources']> }) {
   );
 }
 
-function Cards({ cards }: { cards: NonNullable<IItem['cards']> }) {
-  return cards.map((card) => {
-    if (card.kind === 'reading')
-      return <ContinueInBrowser key="reading" url={readingURL()} reading={card.focus} />;
+function ReadingCard({ item, card }: { item: IItem; card: Extract<TCard, { kind: 'reading' }> }) {
+  const { items } = useDesk();
+  const manual = <ContinueInBrowser url={readingURL()} reading={card.focus} />;
+  if (
+    card.datePos === undefined ||
+    card.datePos >= item.pos ||
+    item.who !== 'assistant' ||
+    item.cause !== 'answer'
+  )
+    return manual;
+  const latest = items.findLast(
+    (one) => one.who === 'person' || one.cards?.some((c) => c.kind === 'reading'),
+  );
+  if (latest?.id !== item.id || latest.pos !== item.pos) return manual;
+  // The person can take a message back. Resolve only this card's own visible reference.
+  const source = items.findLast((one) => one.pos === card.datePos);
+  if (source?.who !== 'person' || source.cause !== 'said') return manual;
+  const date = readingDate(source.text);
+  if (!date || date > new Date().toISOString().slice(0, 10)) return manual;
+  const expires = Math.min(Date.parse(item.at), Date.parse(source.at)) + READING_CONTEXT_MS;
+  return (
+    <ContinueInBrowser
+      key={source.id}
+      url={readingURL()}
+      reading={card.focus}
+      choice={{ date, readingAt: item.pos, readingId: item.id, expires }}
+    />
+  );
+}
+
+function Cards({ item }: { item: IItem }) {
+  return item.cards?.map((card) => {
+    if (card.kind === 'reading') return <ReadingCard key="reading" item={item} card={card} />;
     if (card.kind === 'entry')
       return <EntryCard key={`${card.entry.id} ${card.occurrence ?? ''}`} card={card} />;
     if (card.kind === 'action') return <ActionCard key={card.action.id} card={card} />;
@@ -84,7 +126,7 @@ interface IItemProps {
 
 function Assistant({ item, preview, asked = '', onPutOnAgenda }: IItemProps) {
   const t = useWords(words);
-  const { text, noted = [], sources = [], cards = [] } = item;
+  const { text, noted = [], sources = [] } = item;
   // What was just made stands below as new.
   const used = (item.used ?? []).filter(({ id }) => !noted.some((one) => one.id === id));
   return (
@@ -101,7 +143,7 @@ function Assistant({ item, preview, asked = '', onPutOnAgenda }: IItemProps) {
       {text ? <Said text={text} /> : null}
       {sources.length > 0 ? <Sources sources={sources} /> : null}
       {item.cut ? <p className="remark">{t.cut}</p> : null}
-      <Cards cards={cards} />
+      <Cards item={item} />
       {noted.length > 0 ? <Memories label={t.noted} memories={noted} /> : null}
       {item.notOnAgenda ? (
         <p className="remark">

@@ -147,8 +147,15 @@ the browser.
 
 Ask for today's fortune on the supported search portal. Mention love if you want the relationship
 section. The reply offers a fixed public search. Your words and profile stay out of that address.
-Open it in Desk, fill in the site's form yourself, then scroll the result into view and move any
-personal details off screen. Use the reading button to share the entire current tab image with AI.
+You can enter the date directly on the site or reply in chat with just a date like
+`2000-02-29`. A short follow-up such as "do it for me" keeps the current request. The date
+message stays in your chat. To share the date, choose the button showing it on the latest reply.
+Desk opens the site and tries to select that date once. The site and its scripts can see the
+selection before submission. A new topic or a wait of 30 minutes ends the offer.
+
+Check the date and calendar, choose the remaining details and submit the form yourself.
+If Desk cannot confirm the selection, set the date directly. Scroll the result into view and
+move personal details off screen. Use the reading button to share the current tab image with AI.
 Only the requested section is interpreted. If it is missing, show that part of the result and try
 again. The explanation is temporary and stays out of conversation history and exports. Closing
 the remote tab returns you to the card. An ordinary browser tab does not share its screen.

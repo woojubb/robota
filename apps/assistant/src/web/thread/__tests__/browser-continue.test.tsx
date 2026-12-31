@@ -7,6 +7,7 @@ import { LOCALES, type IBrowserFrame } from '../../../shared/contract';
 import { standInBrowser } from '../../app/__tests__/browser';
 import { item, profile } from '../../app/__tests__/person';
 import { Shell } from '../../app/Shell';
+import { fill } from '../../app/words';
 import { dialogGaps, renderOnDesk } from '../../dev/render';
 import { words } from '../../messages/browser-handoff';
 import { words as thread } from '../../messages/thread';
@@ -295,4 +296,136 @@ it('announces visual sharing before send and shows the click on the original vie
   expect(screen.getByLabelText(labels.clicked)).toBeTruthy();
   fireEvent.click(button(labels.next));
   expect(screen.queryByLabelText(labels.clicked)).toBeNull();
+});
+
+const date = item(3, { turn: 'date', who: 'person', cause: 'said', text: '2000-02-29' });
+const reply = item(4, { turn: 'date', cards: [{ kind: 'reading', focus: 'daily', datePos: 3 }] });
+const follow = item(5, { turn: 'again', who: 'person', cause: 'said', text: 'Please do it' });
+const last = item(6, { turn: 'again', cards: [{ kind: 'reading', focus: 'daily', datePos: 3 }] });
+const viewer =
+  'https://live.browser.run/ui/view?wss=live.browser.run/api/devtools/browser/a/page/b?jwt=example';
+const open = { status: 'open', viewer, remainingMs: 100_000 } as const;
+const offer = () => screen.queryByText(/2000-02-29/, { selector: 'button' });
+
+it.each(LOCALES)('only selects a visible date on a single explicit click in %s', async (locale) => {
+  vi.setSystemTime(new Date(last.at));
+  const labels = words[locale].remote;
+  const items = [date, reply, follow, last];
+  const { calls, update } = renderOnDesk(
+    <Shell />,
+    { items },
+    {
+      'POST /remote-browser': ({ body }) =>
+        (body as { action: string }).action === 'start'
+          ? { ...open, prefill: 'filled' }
+          : { status: 'closed' },
+    },
+    locale,
+  );
+  const select = button(fill(labels.selectDate, { date: date.text }));
+  expect(select.getAttribute('aria-describedby')).toContain(
+    screen.getByText(labels.selectNotice).id,
+  );
+  expect(select.getAttribute('aria-describedby')).toContain(
+    screen.getAllByText(labels.readingNotice).at(-1)?.id,
+  );
+  expect(button(labels.manualDate)).toBeTruthy();
+  expect(calls).toEqual([]);
+  await act(async () => {
+    fireEvent.click(select);
+    fireEvent.click(select);
+  });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.body).toEqual({
+    action: 'start',
+    readingAt: last.pos,
+    readingId: last.id,
+    control: expect.any(String),
+    network: 'web',
+    url: 'https://search.naver.com/search.naver?query=%EC%98%A4%EB%8A%98%EC%9D%98+%EC%9A%B4%EC%84%B8',
+  });
+  expect(screen.getByText(labels.dateSelected)).toBeTruthy();
+  expect(screen.getByText(labels.readingShare)).toBeTruthy();
+  expect(button(labels.readDaily)).toBeTruthy();
+  expect(location.href).not.toContain(date.text);
+  expect(JSON.stringify([localStorage, sessionStorage])).not.toContain(date.text);
+  update({ items: items.slice(1) });
+  expect(offer()).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(calls[1]?.body).toEqual({
+    action: 'stop',
+    control: (calls[0]?.body as { control: string }).control,
+  });
+  update({ items });
+  expect(offer()).toBeTruthy();
+  expect(calls).toHaveLength(2);
+});
+
+it('offers only a recent person date until a newer message, deletion or expiry', () => {
+  vi.setSystemTime(new Date(reply.at));
+  const { calls, update } = renderOnDesk(<Shell />, { items: [date, reply] });
+  expect(offer()).toBeTruthy();
+  for (const items of [
+    [reply],
+    [{ ...date, who: 'assistant' as const }, reply],
+    [{ ...date, who: 'gone' as const }, reply],
+    [{ ...date, cause: 'look' as const }, reply],
+    [{ ...date, text: 'Remind me on 2000-02-29' }, reply],
+    [{ ...date, text: '2099-02-04' }, reply],
+    [date, reply, follow],
+  ]) {
+    update({ items });
+    expect(screen.queryByText(t.remote.selectNotice)).toBeNull();
+    expect(button(t.remote.readingStart)).toBeTruthy();
+  }
+  update({ items: [date, reply] });
+  expect(offer()).toBeTruthy();
+  act(() => vi.advanceTimersByTime(29 * 60_000));
+  expect(offer()).toBeNull();
+  expect(calls).toEqual([]);
+});
+
+it.each(['manual', undefined] as const)(
+  'keeps manual entry available without confirmation (%s)',
+  async (prefill) => {
+    vi.setSystemTime(new Date(reply.at));
+    const { calls } = renderOnDesk(
+      <Shell />,
+      { items: [date, reply] },
+      {
+        'POST /remote-browser': ({ body }) =>
+          (body as { action: string }).action === 'start'
+            ? { ...open, ...(prefill ? { prefill } : {}) }
+            : { status: 'closed' },
+      },
+    );
+    await act(async () => fireEvent.click(button(fill(t.remote.selectDate, { date: date.text }))));
+    expect(screen.getByText(t.remote.dateUnconfirmed)).toBeTruthy();
+    expect(screen.queryByText(t.remote.dateSelected)).toBeNull();
+    expect(calls).toHaveLength(1);
+    await act(async () => fireEvent.click(button(t.remote.end)));
+    await act(async () => fireEvent.click(button(t.remote.manualDate)));
+    expect(calls).toHaveLength(3);
+    expect(calls[2]?.body).not.toHaveProperty('readingAt');
+    expect(calls[2]?.body).not.toHaveProperty('readingId');
+    expect(screen.queryByText(t.remote.dateUnconfirmed)).toBeNull();
+    expect(screen.queryByText(t.remote.dateSelected)).toBeNull();
+  },
+);
+
+it('retires the date offer when the server no longer recognizes the reference', async () => {
+  vi.setSystemTime(new Date(reply.at));
+  const { calls } = renderOnDesk(
+    <Shell />,
+    { items: [date, reply] },
+    {
+      'POST /remote-browser': () => ({ status: 'closed' }),
+    },
+  );
+  await act(async () => fireEvent.click(button(fill(t.remote.selectDate, { date: date.text }))));
+  expect(screen.getByRole('alert').textContent).toBe(t.remote.dateExpired);
+  fireEvent.click(button(t.remote.close));
+  expect(offer()).toBeNull();
+  expect(button(t.remote.readingStart)).toBeTruthy();
+  expect(calls).toHaveLength(1);
 });

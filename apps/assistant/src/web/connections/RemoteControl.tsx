@@ -19,7 +19,14 @@ import { useDesk } from '../app/desk';
 import { useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
 import { Button, Dialog } from '../ui';
-import { ReadingHelp, type TReading, type IReading } from './ReadingHelp';
+import {
+  ReadingActions,
+  ReadingHelp,
+  type TReading,
+  type IReading,
+  type IReadingChoice,
+  type TReadingStart,
+} from './ReadingHelp';
 import { RemoteHelp } from './RemoteHelp';
 import './remote-control.css';
 
@@ -28,15 +35,16 @@ interface IRemote {
   address: ReactNode;
   local: ReactNode;
   reading?: TReading;
+  choice?: IReadingChoice;
 }
 
-type TProblem = 'busy' | 'unavailable' | 'limit' | 'uncertain';
+type TProblem = 'busy' | 'unavailable' | 'limit' | 'uncertain' | 'dateExpired';
 type TStage =
   | 'review'
   | 'starting'
   | 'stopping'
   | TProblem
-  | { viewer: string; expires: number; control: string };
+  | { viewer: string; expires: number; control: string; prefill?: 'filled' | 'manual' };
 
 /** Keep the signed URL solely on this short-lived frame, separate from chat and the page address. */
 function Live({
@@ -114,11 +122,12 @@ function Live({
 }
 
 interface ISession extends IRemote {
-  launch: Ref<() => Promise<void>>;
+  launch: Ref<TReadingStart>;
+  retireDate(): void;
   close(answer?: string): void;
 }
 
-function Session({ url, address, local, reading, close, launch }: ISession) {
+function Session({ url, address, local, reading, close, launch, retireDate }: ISession) {
   const labels = useWords(words);
   const t = labels.remote;
   const { call } = useDesk();
@@ -158,7 +167,7 @@ function Session({ url, address, local, reading, close, launch }: ISession) {
     else close(answer);
   }
 
-  async function start() {
+  const start: TReadingStart = async (ref) => {
     if (active.current || stage !== 'review') return;
     const began = performance.now();
     const control = crypto.randomUUID();
@@ -166,7 +175,13 @@ function Session({ url, address, local, reading, close, launch }: ISession) {
     setStage('starting');
     try {
       const result = await call('POST /remote-browser', {
-        body: { action: 'start', url: url.href, control, network: 'web' },
+        body: {
+          action: 'start',
+          url: url.href,
+          control,
+          network: 'web',
+          ...(ref ? { readingAt: ref.readingAt, readingId: ref.readingId } : {}),
+        },
         signal: AbortSignal.timeout(25_000),
       });
       if (active.current !== control) {
@@ -175,6 +190,11 @@ function Session({ url, address, local, reading, close, launch }: ISession) {
       }
       if (result.status !== 'open') {
         active.current = undefined;
+        if (ref && result.status === 'closed') {
+          retireDate();
+          setStage('dateExpired');
+          return;
+        }
         setStage(
           result.status === 'busy' || result.status === 'limit' ? result.status : 'unavailable',
         );
@@ -186,12 +206,13 @@ function Session({ url, address, local, reading, close, launch }: ISession) {
         await end('unavailable');
         return;
       }
-      setStage({ viewer, expires, control });
+      const prefill = result.prefill === 'filled' ? 'filled' : 'manual';
+      setStage({ viewer, expires, control, ...(ref ? { prefill } : {}) });
     } catch {
       // A lost reply does not prove that a new browser was never opened.
       if (active.current === control) await end('unavailable');
     }
-  }
+  };
 
   useImperativeHandle(launch, () => start);
 
@@ -207,7 +228,9 @@ function Session({ url, address, local, reading, close, launch }: ISession) {
           {...stage}
           origin={url.origin}
           end={() => void end()}
-          {...(reading ? { reading: { focus: reading, answer, remember } } : {})}
+          {...(reading
+            ? { reading: { focus: reading, answer, remember, prefill: stage.prefill } }
+            : {})}
         />
       ) : (
         <div className="visit-review remote-review">
@@ -262,7 +285,8 @@ export function RemoteControl(props: IRemote) {
   const visible = useVisible();
   const { person } = useDesk();
   const [review, setReview] = useState<IReview>();
-  const launch = useRef<() => Promise<void>>(null);
+  const [retired, retireDate] = useState(false);
+  const launch = useRef<TReadingStart>(null);
   const { reading, url } = props;
   const opened =
     review?.place === place &&
@@ -290,20 +314,15 @@ export function RemoteControl(props: IRemote) {
           <strong dir="ltr">
             {url.hostname} · {url.searchParams.get('query')}
           </strong>
-          <small>{t.readingNotice}</small>
-          <Button
-            kind="main"
-            aria-haspopup="dialog"
-            onClick={() => {
-              // The review is already visible on the card. Only this click may start a session,
-              // never mounting, restoring history or receiving another message.
+          <ReadingActions
+            choice={retired ? undefined : props.choice}
+            start={(ref) => {
+              // Only this click can start a session. Restoring history never sends a date.
               if (opened && !review.answer) return;
               flushSync(prepare);
-              void launch.current?.();
+              launch.current?.(ref);
             }}
-          >
-            {t.readingStart}
-          </Button>
+          />
           {opened && review.answer ? (
             <div className="reading-answer" role="status">
               <strong>{t.readingResult}</strong>
@@ -320,6 +339,7 @@ export function RemoteControl(props: IRemote) {
         <Session
           {...props}
           launch={launch}
+          retireDate={() => retireDate(true)}
           close={(answer) =>
             setReview((current) =>
               current !== review ? current : answer ? { ...review, answer } : undefined,

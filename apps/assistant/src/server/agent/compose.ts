@@ -199,7 +199,7 @@ export function createCompose(
     const personal = own ? [] : ports.connections.personal().filter(({ name }) => selected.has(name));
     const external = !own && selected.size > 0;
     const said = ports.thread.history(kind.history);
-    const reading = own || external ? 'local' : readingSource(input, said);
+    const reading = own || external ? 'local' : readingSource(input, said, core.now());
     const canSearch = reading === 'lookup' || reading === 'local';
     const searches = kind.web && canSearch ? Math.max(0, Math.min(left, SEARCHES)) : 0;
     const test = profile.browserHost === 'test';

@@ -8,7 +8,9 @@ const ask = (words: string, preceding: string[] = [], searches = 2) => {
     { text, role: 'user' as const, at: index * 1000 },
     { text: 'A previous answer', role: 'assistant' as const, at: index * 1000 + 1 },
   ]);
-  return agentStage({ history }).agent.compose({ words, searches });
+  const { agent, s } = agentStage({ history });
+  s.world.now = preceding.length * 1_000;
+  return agent.compose({ words, searches });
 };
 
 describe('the requested reading source', () => {

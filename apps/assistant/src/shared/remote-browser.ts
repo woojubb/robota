@@ -4,7 +4,14 @@ import { checkedAddress } from './browser-destination';
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 export const REMOTE_MS = 150_000;
 export type TRemoteRequest =
-  | { action: 'start'; url: string; control: string; network?: 'web' }
+  | {
+      action: 'start';
+      url: string;
+      control: string;
+      network?: 'web';
+      readingAt?: number;
+      readingId?: string;
+    }
   | { action: 'snapshot'; control: string }
   | {
       action: 'interpret';
@@ -20,7 +27,7 @@ export type TRemoteRequest =
   | { action: 'pause'; control: string; run: string }
   | { action: 'stop'; control: string };
 export type TRemoteAnswer =
-  | { status: 'open'; viewer: string; remainingMs: number }
+  | { status: 'open'; viewer: string; remainingMs: number; prefill?: 'filled' | 'manual' }
   | { status: 'captured'; frame: string; capture: IBrowserCapture }
   | { status: 'advised'; text: string; point?: { x: number; y: number } }
   | { status: 'interpreted'; text: string }
