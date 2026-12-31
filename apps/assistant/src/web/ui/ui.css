@@ -15,7 +15,8 @@ textarea.pd-input {
   padding: 1rem;
 }
 .card[data-asks] {
-  border-color: var(--rule-strong);
+  border-color: var(--now-rule);
+  background: var(--now-tint);
 }
 .actions {
   display: flex;
@@ -55,7 +56,7 @@ textarea.pd-input {
   transition: translate 140ms var(--ease);
 }
 .switch[aria-checked='true'] {
-  background: var(--on-state);
+  background: var(--action);
 }
 .switch[aria-checked='true']::after {
   background: var(--on-action);
@@ -86,6 +87,13 @@ textarea.pd-input {
   font-weight: 650;
   letter-spacing: -0.025em;
 }
+.summary-panel h2 .icon,
+.summary-panel header a {
+  color: var(--pd-link);
+}
+.agenda-panel h2 .icon {
+  color: var(--now);
+}
 .summary-panel > p {
   padding: 0 1.125rem 1.25rem;
   color: var(--ink-soft);
@@ -107,7 +115,11 @@ textarea.pd-input {
   padding: 0.625rem;
   border-radius: var(--radius-large);
   background: var(--sunk);
-  color: var(--ink);
+  color: var(--pd-link);
+}
+.agenda-intro > .icon {
+  background: var(--now-tint);
+  color: var(--now);
 }
 .agenda-screen[data-empty] .agenda-intro p,
 .memory-screen[data-empty] .memory-intro {

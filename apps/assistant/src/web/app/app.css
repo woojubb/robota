@@ -67,7 +67,7 @@
   font-weight: 650;
 }
 .screen-title time {
-  color: var(--ink-soft);
+  color: var(--now);
   font-size: 0.875rem;
 }
 .page > main {
@@ -225,7 +225,8 @@
   }
   .beside {
     overflow-y: auto;
-    background: var(--rail-paper);
+    --paper: color-mix(in srgb, var(--now-tint) 45%, var(--surface));
+    background: var(--paper);
     border-inline-start: 1px solid var(--rule);
   }
   .beside > section + section {
@@ -236,9 +237,9 @@
     padding-block-start: 0;
   }
   .beside .agenda-line li:first-child::after {
-    background: var(--action);
-    border-color: var(--action);
-    box-shadow: 0 0 0 3px var(--sunk);
+    background: var(--now-dot);
+    border-color: var(--now);
+    box-shadow: 0 0 0 3px var(--now-tint);
   }
   .beside .agenda-line li {
     padding-block: 0.625rem;

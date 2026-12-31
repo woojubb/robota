@@ -62,7 +62,7 @@
 }
 .moment[data-state='due'] > .moment-time::after,
 .moment[data-state='now'] > .moment-time::after {
-  background: var(--now);
+  background: var(--now-dot);
 }
 .moment[data-state='now'] > .moment-time::after {
   left: calc(var(--rail) - 7px);
@@ -118,25 +118,8 @@
 }
 
 /* pieces of the application's screens */
-.drawn,
-.drawn:hover:not(:disabled) {
-  cursor: default;
-  border-color: var(--rule-strong);
-}
-.drawn[data-kind='main'] {
-  color: var(--on-action);
-  background: var(--action);
-  border-color: var(--action);
-}
-.drawn[data-kind='now'] {
-  color: var(--on-now);
-  background: var(--now);
-  border-color: var(--now);
-}
-.drawn[data-kind='quiet'],
-.drawn[data-kind='quiet']:hover:not(:disabled) {
-  border-color: transparent;
-  background: none;
+.drawn {
+  pointer-events: none;
 }
 .moment u {
   text-decoration-color: var(--rule-strong);

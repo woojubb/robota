@@ -27,7 +27,7 @@
   gap: var(--spacing-3, 0.75rem);
   margin-bottom: var(--spacing-6, 1.5rem);
   font: 600 0.875rem var(--mono);
-  color: var(--accent);
+  color: var(--link);
 }
 .capability-label svg {
   flex: none;
@@ -59,26 +59,22 @@
   font-size: 0.875rem;
 }
 .offer-link:hover {
-  color: var(--accent);
+  color: var(--link);
 }
 .exchange {
   display: grid;
   gap: var(--spacing-4, 1rem);
   grid-template-columns: minmax(0, 1fr);
 }
+/* Keep the sample on a terminal surface even when the surrounding guide is light. */
 .hero .exchange {
-  --edge: color-mix(in srgb, var(--terminal-ink) 15%, transparent);
-  --glow: color-mix(in srgb, var(--terminal-ink) 8%, transparent);
-  --muted: color-mix(in srgb, var(--terminal-ink) 75%, var(--terminal));
-  --accent: var(--terminal-mint);
-  --ink: var(--terminal-ink);
+  color-scheme: dark;
   gap: 0;
-  color: var(--terminal-ink);
-  background: var(--terminal);
+  color: var(--ink);
+  background: var(--panel);
+  border: var(--border-width, thin) solid var(--rule);
   border-radius: var(--radius-page, 1.25rem);
-  box-shadow:
-    inset 0 0 0 var(--border-width, thin) var(--edge),
-    0 1.5rem 3rem -2rem color-mix(in srgb, var(--terminal) 55%, transparent);
+  box-shadow: 0 1.5rem 3rem -2rem color-mix(in srgb, var(--panel) 55%, transparent);
 }
 .hero .code {
   color: inherit;
@@ -87,11 +83,11 @@
   border-radius: 0;
 }
 .hero .code + .code {
-  border-top: var(--border-width, thin) solid var(--edge);
+  border-top: var(--border-width, thin) solid var(--rule);
 }
 .hero .code figcaption {
   padding: var(--spacing-3, 0.75rem) var(--spacing-4, 1rem) 0 var(--spacing-6, 1.5rem);
-  color: var(--terminal-ink);
+  color: var(--ink);
   background: transparent;
   border: none;
   font-weight: var(--font-weight-semibold, 600);
@@ -100,11 +96,11 @@
   content: '';
   width: var(--spacing-2, 0.5rem);
   aspect-ratio: 1;
-  background: var(--terminal-amber);
+  background: var(--pd-highlight);
   border-radius: var(--radius-full, 50%);
 }
 .hero .code + .code figcaption::before {
-  background: var(--terminal-mint);
+  background: var(--accent);
 }
 .hero .code pre {
   color: inherit;
@@ -114,25 +110,14 @@
   line-height: 1.55;
 }
 .hero .code :focus-visible {
-  outline-color: var(--terminal-amber);
   outline-offset: -0.15rem;
 }
-.hero .code :is(.language, .copy) {
-  color: var(--terminal-ink);
-  background: var(--glow);
-}
 .hero .code :is(.language[aria-pressed='true'], .language:hover, .copy:hover) {
-  color: var(--terminal-mint);
-  background: var(--edge);
+  color: var(--link);
+  background: var(--soft);
 }
 .hero .code :is(.t-name, .t-number, .t-keyword) {
-  color: var(--terminal-amber);
-}
-.hero .code .t-string {
-  color: var(--terminal-mint);
-}
-.hero .code .t-comment {
-  color: var(--muted);
+  color: var(--wait);
 }
 .landing.flow > section + section {
   margin-top: 0;
@@ -146,7 +131,7 @@
   content: counter(feature, decimal-leading-zero);
   display: block;
   margin-bottom: var(--spacing-5, 1.25rem);
-  color: var(--accent);
+  color: var(--link);
   font: 600 0.875rem var(--mono);
 }
 .landing h2 {
@@ -214,7 +199,7 @@
   margin: 0;
   font-size: 1.45rem;
   font-weight: var(--font-weight-semibold, 600);
-  color: var(--accent);
+  color: var(--link);
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
@@ -236,6 +221,14 @@
   background: var(--panel);
   box-shadow: var(--shadow-low, none);
   overflow-wrap: anywhere;
+}
+.auth > .glyph {
+  color: var(--link);
+  background: var(--soft);
+  border-radius: var(--pd-radius);
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.625rem;
 }
 .auth h1 {
   font-size: 1.875rem;
@@ -335,8 +328,8 @@
   margin-block: var(--spacing-6, 1.5rem);
 }
 .diagram rect {
-  fill: var(--panel);
-  stroke: var(--muted);
+  fill: var(--soft);
+  stroke: var(--accent);
 }
 .diagram text {
   fill: var(--ink);
@@ -353,14 +346,25 @@
 .diagram .head {
   fill: var(--muted);
 }
-.diagram .good rect {
-  stroke: var(--accent);
+.diagram :is(.good, .bad, .wait) text {
+  fill: currentColor;
 }
-.diagram .bad rect {
-  stroke: var(--danger);
+.diagram .good {
+  color: var(--pd-positive);
+}
+.diagram .bad {
+  color: var(--danger);
+}
+.diagram :is(.good, .bad) rect {
+  fill: color-mix(in srgb, currentColor 7%, var(--panel));
+  stroke: currentColor;
+}
+.diagram .wait {
+  color: var(--wait);
 }
 .diagram .wait rect {
-  stroke: var(--wait);
+  fill: var(--pd-warm);
+  stroke: currentColor;
 }
 
 @media (width < 56.25rem) {

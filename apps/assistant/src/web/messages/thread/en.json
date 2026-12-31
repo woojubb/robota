@@ -32,7 +32,6 @@
     "dayFull": "You have sent today's {limit} messages. You can go on {when}",
     "waitingFull": "{limit} messages are waiting for an answer. You can send more once one is answered"
   },
-  "now": "Now",
   "next": "Next",
   "noNext": "Nothing is planned yet",
   "today": "today",

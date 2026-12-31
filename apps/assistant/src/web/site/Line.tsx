@@ -33,12 +33,12 @@ export const Said = ({ children }: { children: ReactNode }) => <p className="sai
 /** Looks like a button of the application and is none: these are pictures of its screens. */
 export const Drawn = ({
   children,
-  kind = 'plain',
+  variant,
 }: {
   children: ReactNode;
-  kind?: 'plain' | 'main' | 'now' | 'quiet';
+  variant?: 'primary' | 'quiet';
 }) => (
-  <span className="pd-action drawn" data-kind={kind} data-pd-variant={kind === 'quiet' ? 'quiet' : undefined}>
+  <span className="pd-action drawn" data-pd-variant={variant}>
     {children}
   </span>
 );

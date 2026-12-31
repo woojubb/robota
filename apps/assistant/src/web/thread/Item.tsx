@@ -86,6 +86,7 @@ function Assistant({ item, preview, asked = '', onPutOnAgenda }: IItemProps) {
   const used = (item.used ?? []).filter(({ id }) => !noted.some((one) => one.id === id));
   return (
     <>
+      <span className="hidden-words">{t.find.assistant}: </span>
       {used.length > 0 ? <Memories label={t.fromMemory} memories={used} /> : null}
       {sources.length > 0 ? (
         <p className="did">

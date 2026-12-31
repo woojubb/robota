@@ -2,7 +2,7 @@
 import type { IProjectView } from '@robota-sdk/agent-platform/client';
 import { el, field } from '../dom.js';
 import { count, effectiveLimits } from '../format.js';
-import { icon } from '../icons.js';
+import { badge, icon } from '../icons.js';
 import { client, goOn, onSubmit } from '../state.js';
 import { connections, projectKinds } from './connections.js';
 import { keys } from './keys.js';
@@ -97,10 +97,8 @@ function directory(projects: readonly IProjectView[]): HTMLElement[] {
   ];
 }
 
-const projectStatus = (project: IProjectView): HTMLElement =>
-  project.status === 'active'
-    ? el('span', { class: 'badge succeeded' }, 'Active')
-    : el('span', { class: 'badge failed' }, 'Suspended');
+export const projectStatus = (project: IProjectView): HTMLElement =>
+  project.status === 'active' ? badge('succeeded', 'Active') : badge('failed', 'Suspended');
 
 const TABS = [
   ['overview', 'Overview'],

@@ -1,6 +1,14 @@
-import { svg } from './dom.js';
+import type { TRunStatus } from '@robota-sdk/agent-platform/client';
+import { el, svg } from './dom.js';
 
 const paths = {
+  succeeded: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M8 12l3 3 5-6',
+  failed: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M9 9l6 6m0-6-6 6',
+  requires_action: 'M12 3 22 20H2ZM12 9v4m0 3v.1',
+  cancelled: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M6 18 18 6',
+  running: 'M12 3a9 9 0 1 0 9 9M16 4l.1.1M20 8l.1.1',
+  concurrent: 'M4 8h16m-4-4 4 4-4 4m4 4H4m4 4-4-4 4-4',
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2',
   overview: 'M3 3h7v10H3zM14 3h7v6h-7zM3 17h7v4H3zM14 13h7v8h-7z',
   usage: 'M4 20V9m5 11V4m5 16v-7m5 7V7',
   playground: 'M6 4a1 1 0 0 1 1.5-.86l13 8a1 1 0 0 1 0 1.72l-13 8A1 1 0 0 1 6 20Z',
@@ -34,3 +42,6 @@ export function icon(name: keyof typeof paths): SVGElement {
     svg('path', { d: paths[name] }),
   );
 }
+
+export const badge = (status: TRunStatus, label: string): HTMLElement =>
+  el('span', { class: `badge ${status}` }, icon(status === 'queued' ? 'clock' : status), label);

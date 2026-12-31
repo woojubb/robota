@@ -16,6 +16,7 @@ import { confirmButton } from '../confirm.js';
 import { check, el, field, instant, link } from '../dom.js';
 import { count } from '../format.js';
 import { inline } from '../code.js';
+import { badge } from '../icons.js';
 import { insist } from '../insist.js';
 import { client, errorText, goOn, guard, isSessionEnd, onSubmit, say, state } from '../state.js';
 
@@ -181,12 +182,8 @@ export async function connections(project: IProjectView, tab: TTab): Promise<HTM
         el('h3', { class: 'mono' }, connection.name),
         el('span', { class: 'muted' }, kindTitle(connection.kind)),
         connection.signIn
-          ? el(
-              'span',
-              {
-                class:
-                  connection.signIn === 'signed_in' ? 'badge succeeded' : 'badge requires_action',
-              },
+          ? badge(
+              connection.signIn === 'signed_in' ? 'succeeded' : 'requires_action',
               SIGN_IN_LABELS[connection.signIn],
             )
           : null,

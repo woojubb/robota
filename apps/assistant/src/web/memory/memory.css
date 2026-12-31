@@ -21,7 +21,7 @@
   top: 50%;
   left: 0.75rem;
   translate: 0 -50%;
-  color: var(--ink-soft);
+  color: var(--pd-link);
   pointer-events: none;
 }
 .memory-search > input {
@@ -38,6 +38,7 @@
   color: var(--ink-soft);
 }
 .memory-screen > section > h2 {
+  color: var(--pd-link);
   padding: 1.75rem 0 0.625rem;
   font-size: var(--text-heading);
   font-weight: 650;

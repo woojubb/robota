@@ -315,20 +315,25 @@ describe('the signed-in workspace', () => {
     expect(page.sent('GET /v1/projects')).toBe(before);
   });
 
-  it('announces the new project tab and returns to the public palette on sign-out', async () => {
+  it('announces the new project tab and clears account navigation on sign-out', async () => {
     const page = await browser();
     await page.signUp();
     const { id } = await page.client.createProject('Research');
     await page.load('#/');
     await showing('Research');
-    expect(document.documentElement.dataset.pdPalette).toBe('graphite');
     expect(document.querySelector('#nav [aria-current="page"]')?.textContent).toBe('Projects');
     await go(`#/projects/${id}/keys`, 'No keys yet');
     expect(document.title).toContain('API keys · Research');
     expect(document.activeElement?.textContent).toBe('API keys');
     await go('#/account', 'Sign out');
+    expect(document.querySelector('#nav [aria-current="page"]')?.getAttribute('href')).toBe(
+      '#/account',
+    );
     button('Sign out').click();
-    await seen(() => expect(document.documentElement.dataset.pdPalette).toBeUndefined());
+    await seen(() => expect(document.querySelector('#nav a[href="#/sign-in"]')).not.toBeNull());
+    expect(document.querySelector('#nav [aria-current]')).toBeNull();
+    expect(document.querySelector('#nav a[href="#/account"]')).toBeNull();
+    expect(document.querySelector('#nav a[href="#/projects"]')).toBeNull();
   });
 });
 

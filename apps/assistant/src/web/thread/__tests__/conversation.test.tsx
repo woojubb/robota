@@ -32,7 +32,7 @@ function Around({ live }: { live: ILive }) {
   return (
     <LocaleContext value="en">
       <DeskContext value={{ ...desk, ...live.actions, editEntry }}>
-        <Conversation />
+        <Conversation now={NOW} />
       </DeskContext>
     </LocaleContext>
   );
@@ -204,6 +204,14 @@ describe('words that are not sent yet', () => {
 });
 
 describe('what was said', () => {
+  it('identifies both speakers to readers without relying on alignment or icons', async () => {
+    const at = new Date(NOW).toISOString();
+    await open({ items: [mine(1, { at, text: 'Question' }), item(2, { at, text: 'Answer' })] });
+    const [question, answer] = screen.getAllByRole('listitem');
+    expect(question?.textContent).toContain(`${t.mine} Question`);
+    expect(answer?.textContent).toContain(`${t.find.assistant}: Answer`);
+  });
+
   it('shows the memories an answer rests on and those it made, with the way to them', async () => {
     await open({
       items: [item(1, { used: [{ id: 'a', text: 'Yoga' }], noted: [{ id: 'b', text: 'Quiet' }] })],

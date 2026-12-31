@@ -15,6 +15,11 @@ describe('the html of a page', () => {
     expect(html).toContain('<div id="root"><h1>$&</h1></div>');
   });
 
+  it('keeps document attributes when localizing a static shell', () => {
+    const themed = shell.replace('<html lang="en">', '<html lang="en" data-theme="day">');
+    expect(fill({ scripts: false }, themed)).toContain('<html lang="ko" data-theme="day">');
+  });
+
   it('says nothing of a missing script, because it reads without one', () => {
     expect(fill()).not.toContain('noscript');
   });

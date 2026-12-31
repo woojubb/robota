@@ -21,6 +21,7 @@
 
 /* One dashed line from top to bottom; the points lie on it, on the ground of the column. */
 .agenda-line {
+  --line: var(--now-rule);
   --at: calc(var(--rail) - 0.875rem);
   --dot: 0.75rem;
   --first: 0.8rem;
@@ -75,7 +76,7 @@ ul.agenda-line {
   position: absolute;
   left: 0;
   width: calc(var(--at) - 0.75rem);
-  color: var(--ink-soft);
+  color: var(--now);
   font-size: var(--text-note);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -93,11 +94,10 @@ ul.agenda-line {
 }
 .agenda-line li[data-left]::after {
   border-color: var(--now);
-  background: var(--now);
+  background: var(--now-dot);
 }
 .agenda-line li[data-left] time {
-  color: var(--now);
-  font-weight: 600;
+  font-weight: 700;
 }
 .agenda-what {
   flex: 1;
@@ -114,6 +114,7 @@ ul.agenda-line {
   cursor: pointer;
 }
 .agenda-what > button:hover {
+  color: var(--pd-link);
   text-decoration: underline;
   text-decoration-color: var(--rule-strong);
   text-underline-offset: 0.25em;

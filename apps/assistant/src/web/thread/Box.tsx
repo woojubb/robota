@@ -1,4 +1,4 @@
-/** The box to write in. It stands at "now" on the line of time, and keeps what was begun. */
+/** The composer keeps the draft when the person leaves the conversation. */
 import { useMessageComposer } from '@robota-sdk/agent-ui/react';
 import { Action } from '@robota-sdk/product-design';
 import { codePoints } from '@robota-sdk/service-kit/web';
@@ -57,8 +57,11 @@ export function Box({ starting, box, onSent, onPage }: IBoxProps) {
   const destination = writtenDestination(text);
   const browser = useWords(words).browser;
   const paused = profile.browserHost === 'test' && !profile.testBrowserAllowed;
-  const renderer = paused ? browser.paused :
-    profile.testBrowserAllowed ? browser[profile.browserHost] : undefined;
+  const renderer = paused
+    ? browser.paused
+    : profile.testBrowserAllowed
+      ? browser[profile.browserHost]
+      : undefined;
   const visual = !paused && asksForBrowserVision(text);
   const room = useRoom(codePoints(text.trim()));
   const write = (next: string) => {
@@ -128,7 +131,11 @@ export function Box({ starting, box, onSent, onPage }: IBoxProps) {
           isDisabled={!composer.canSend}
         />
       </div>
-      {renderer ? <p className="room" id={id + '-renderer'}>{renderer}</p> : null}
+      {renderer ? (
+        <p className="room" id={id + '-renderer'}>
+          {renderer}
+        </p>
+      ) : null}
       {visual ? (
         <p className="room" id={id + '-vision'}>
           {browser.vision}

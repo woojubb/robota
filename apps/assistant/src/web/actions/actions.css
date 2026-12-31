@@ -78,7 +78,7 @@
   padding: 0 0 0 1.125rem;
 }
 .action-card li::marker {
-  color: var(--line);
+  color: var(--now);
 }
 .action-card > ul + .pd-action {
   justify-self: start;

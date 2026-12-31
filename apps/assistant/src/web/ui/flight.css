@@ -1,4 +1,7 @@
 .flight {
+  --wing: color-mix(in srgb, var(--pd-mark) 65%, var(--pd-on-mark));
+  --fold: color-mix(in srgb, var(--pd-mark) 72%, black);
+  --tail: color-mix(in srgb, var(--pd-mark) 38%, var(--pd-on-mark));
   display: block;
   width: 100%;
   height: auto;
