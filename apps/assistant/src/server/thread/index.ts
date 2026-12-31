@@ -2,7 +2,9 @@
 import { cut, numberOf, textOf, type TRow } from '@robota-sdk/service-kit';
 
 import { LIMITS, type IChanges, type IItem } from '../../shared/contract';
+import { readingDate, READING_CONTEXT_MS } from '../../shared/requested-site';
 import { excerpt, foldAscii, searchPhrase } from '../../shared/thread-search';
+import { guidedReading } from '../agent/reading';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IPorts, IThread } from '../person/ports';
@@ -46,6 +48,14 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
   /** What a run or a search may read, without the words that still want their answer. */
   const READABLE = `who != 'gone' AND hushed = 0 AND text != ''
     AND NOT (who = 'person' AND (turn IS NULL OR turn = ?))`;
+  // An earlier answer to a standalone birth date may itself repeat the date.
+  const FOR_AGENT = `${READABLE} AND NOT EXISTS (
+    SELECT 1 FROM thread AS supplied WHERE supplied.turn = thread.turn
+    AND supplied.who = 'person' AND json_extract(supplied.extra, '$.readingDate') = 1)`;
+  // A single message from a combined request cannot establish the subject for a new card.
+  const FOR_READING = `${READABLE} AND pos >= ? AND pos < ? AND NOT EXISTS (
+    SELECT 1 FROM thread AS other WHERE thread.who = 'person' AND other.turn = thread.turn
+    AND other.who = 'person' AND other.pos != thread.pos)`;
 
   const port: IThread = {
     add(item) {
@@ -88,7 +98,9 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
     amend(pos, change) {
       const row = sql.all("SELECT extra FROM thread WHERE pos = ? AND who != 'gone'", pos)[0];
       if (!row) return;
-      const extra = { ...extraOf(row), ...change };
+      const current = extraOf(row);
+      if (change.readingDate && current.readingDate && Object.keys(change).length === 1) return;
+      const extra = { ...current, ...change };
       core.change(({ rev }) => {
         sql.run(
           'UPDATE thread SET extra = ?, rev = ? WHERE pos = ?',
@@ -101,6 +113,44 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
     },
 
     item: (pos) => items(sql.all("SELECT * FROM thread WHERE pos = ? AND who != 'gone'", pos))[0],
+
+    readingDateAt(pos, id) {
+      const now = core.now();
+      const since = now - READING_CONTEXT_MS;
+      const [card] = sql.all(
+        `SELECT card.extra, question.pos, question.text, question.at, question.who, question.cause
+          FROM thread AS card
+          JOIN thread AS question ON question.turn = card.turn
+          WHERE card.pos = ? AND card.id = ? AND card.who = 'assistant'
+          AND card.cause = 'answer' AND card.hushed = 0 AND card.at > ? AND card.at <= ?
+          AND question.who = 'person' AND question.cause = 'said'
+          AND question.hushed = 0 AND question.pos < card.pos`,
+        pos,
+        id,
+        since,
+        now,
+      );
+      if (!card) return;
+      const ref = extraOf(card).cards?.find((one) => one.kind === 'reading');
+      if (!ref?.datePos || ref.datePos >= pos) return;
+      // A newer question, even one later withdrawn, invalidates this offer.
+      const [source] = sql.all(
+        `SELECT text, extra FROM thread WHERE pos = ? AND who = 'person' AND cause = 'said'
+          AND hushed = 0 AND at > ? AND at <= ?
+          AND NOT EXISTS (SELECT 1 FROM thread WHERE pos > ?
+            AND (hushed = 1 OR who = 'gone' OR (who = 'person' AND pos > ?)))`,
+        ref.datePos,
+        since,
+        now,
+        ref.datePos,
+        pos,
+      );
+      if (!source || !extraOf(source).readingDate) return;
+      // The original request may have expired or been withdrawn before the date itself.
+      const current = guidedReading(saidOf(card), port, now);
+      if (current?.datePos !== ref.datePos || current.focus !== ref.focus) return;
+      return readingDate(textOf(source, 'text'));
+    },
 
     remove(positions) {
       const which = JSON.stringify(positions);
@@ -189,30 +239,34 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
       });
     },
 
-    history({ entries, chars, eachChars }) {
+    history({ entries, chars, eachChars, readingBefore }) {
       const rows = sql.all(
-        `SELECT * FROM thread WHERE ${READABLE} ORDER BY pos DESC LIMIT ?`,
+        `SELECT * FROM thread WHERE ${readingBefore === undefined ? FOR_AGENT : FOR_READING}
+         ORDER BY pos DESC LIMIT ?`,
         answering(),
+        ...(readingBefore === undefined ? [] : [readingBefore - entries, readingBefore]),
         entries,
       );
       const kept = [];
       let room = chars;
       for (const row of rows) {
-        const { pos: _pos, ...said } = saidOf(row);
+        const { pos, ...said } = saidOf(row);
+        // A missing position may have held a change of mind.
+        if (readingBefore !== undefined && pos !== readingBefore - kept.length - 1) break;
         const short = cut(said.text, eachChars);
         room -= short.length;
         if (room < 0) break;
-        kept.unshift({ ...said, text: short });
+        kept.unshift({ ...said, text: short, ...(readingBefore === undefined ? {} : { pos }) });
       }
       return kept;
     },
 
-    find(words, limit) {
+    find(words, limit, forWhom) {
       const sought = words.slice(0, FIND_WORDS).map(foldAscii);
       if (sought.length === 0) return [];
       return sql
         .all(
-          `SELECT * FROM thread WHERE ${READABLE}
+          `SELECT * FROM thread WHERE ${forWhom === 'person' ? READABLE : FOR_AGENT}
            AND (${sought.map(() => 'instr(lower(text), ?) > 0').join(' OR ')})
            ORDER BY pos DESC LIMIT ?`,
           answering(),
@@ -284,7 +338,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
       'POST /thread/search': ({ body }) => {
         const phrase = searchPhrase(body['text']) || refuse('invalid');
         return {
-          matches: port.find([phrase], LIMITS.threadMatches).map(({ pos, role, text, at }) => ({
+          matches: port.find([phrase], LIMITS.threadMatches, 'person').map(({ pos, role, text, at }) => ({
             pos, who: role === 'user' ? 'person' : 'assistant',
             text: excerpt(text, phrase), at: new Date(at).toISOString(),
           })),

@@ -22,8 +22,8 @@ export type TCard =
   | { kind: 'mcp'; approval: IMcpApprovalView }
   /** Offers to turn notifications on. */
   | { kind: 'push' }
-  /** Only a public topic. A viewer, its frames and any private result stay outside the thread. */
-  | { kind: 'reading'; focus: 'daily' | 'love' };
+  /** Reference a person's message by position only. No personal values or screenshots on the card. */
+  | { kind: 'reading'; focus: 'daily' | 'love'; datePos?: number };
 
 export interface INamedMemory {
   id: string;

@@ -26,6 +26,8 @@ export const THREAD_TABLES = [
 
 /** What an item has beside its words. */
 export interface IExtra {
+  /** Keep the date for the person and local form selection only. */
+  readingDate?: true;
   used?: string[];
   noted?: string[];
   sources?: { title: string; url: string }[];
@@ -72,7 +74,7 @@ export function itemOf(row: TRow, ports: IPorts): IItem {
     at: new Date(numberOf(row, 'at')).toISOString(),
   };
   if (item.who === 'gone') return item;
-  const { used = [], noted = [], cards = [], ...rest } = extraOf(row);
+  const { used = [], noted = [], cards = [], readingDate: _readingDate, ...rest } = extraOf(row);
   const named = { used: ports.memory.named(used), noted: ports.memory.named(noted) };
   const shown = cards.flatMap((ref) => cardOf(ref, ports) ?? []);
   return {

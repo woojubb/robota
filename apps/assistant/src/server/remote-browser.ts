@@ -7,6 +7,12 @@ import { remoteAddress, viewerUrl } from '../shared/remote-browser';
 export interface IRemoteBrowser {
   acquire(page: URL, network: 'origin' | 'web'): Promise<string>;
   view(id: string, url: URL): Promise<string>;
+  fillReadingDate?(
+    id: string,
+    date: string,
+    current: () => Promise<boolean>,
+    active: () => boolean,
+  ): Promise<boolean>;
   snapshot(id: string): Promise<IBrowserCapture>;
   observe?(id: string): Promise<TObservation>;
   advance?(
@@ -63,8 +69,8 @@ export function remoteBrowser(binding: TBinding | undefined): IRemoteBrowser | u
       if (opening.has(id) || tabs.has(id)) return unavailable();
       opening.add(id);
       try {
-        if (!remoteAddress(url.href)) return unavailable();
-        const page = await binding.devtools.newTarget(id, url.href);
+        const address = remoteAddress(url.href) ?? unavailable();
+        const page = await binding.devtools.newTarget(id, address.href);
         if (!page?.id || page.type !== 'page') return unavailable();
         const link = await binding.getLiveView(id, {
           targetId: page.id,
@@ -74,13 +80,16 @@ export function remoteBrowser(binding: TBinding | undefined): IRemoteBrowser | u
         if (link.options?.mode !== 'tab' || link.options.guardrails) return unavailable();
         const urlForPerson = viewerUrl(link.devtoolsFrontendUrl, id, page.id) ?? unavailable();
         if (!opening.has(id)) return unavailable();
-        tabs.set(id, remotePage(binding, id, page.id, url.origin));
+        tabs.set(id, remotePage(binding, id, page.id, address));
         return urlForPerson;
       } catch {
         return unavailable();
       } finally {
         opening.delete(id);
       }
+    },
+    async fillReadingDate(id, date, current, active) {
+      return tabs.get(id)?.fillReadingDate(date, current, active) ?? false;
     },
     async snapshot(id) {
       return (tabs.get(id) ?? unavailable()).snapshot();

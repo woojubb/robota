@@ -5,7 +5,7 @@ import { REMOTE_MS, UUID, remoteAddress, type TRemoteAnswer } from '../../shared
 import { readingURL } from '../../shared/requested-site';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
-import type { IHost } from '../person/ports';
+import type { IHost, IThread } from '../person/ports';
 import { createScreen, screenAction } from './screen';
 
 const DAY_LIMIT = 3;
@@ -29,7 +29,12 @@ interface IKey {
   control: string;
 }
 
-export function createControl(core: ICore, host: IHost) {
+interface IReviewedDate {
+  pos: number;
+  id: string;
+}
+
+export function createControl(core: ICore, host: IHost, dateFor: IThread['readingDateAt']) {
   const { sql } = core;
   const browser = host.remoteBrowser;
   let leaving = false;
@@ -105,7 +110,12 @@ export function createControl(core: ICore, host: IHost) {
     return undefined;
   }
 
-  async function open(key: IKey, url: URL, webReviewed: boolean): Promise<TRemoteAnswer> {
+  async function open(
+    key: IKey,
+    url: URL,
+    webReviewed: boolean,
+    reading?: IReviewedDate,
+  ): Promise<TRemoteAnswer> {
     const owner = host.person();
     if (leaving || !owner || !browser || !host.sessionCurrent) return { status: 'unavailable' };
     const expires = core.now() + REMOTE_MS;
@@ -136,7 +146,13 @@ export function createControl(core: ICore, host: IHost) {
     let issued = false;
     acquiring = key;
     try {
+      // A one-use start binds both the exact public destination and the displayed assistant card.
+      // Never accept a caller-supplied form value or send a date in a URL.
+      const date = reading && dateFor(reading.pos, reading.id);
+      const eligible = () =>
+        current() && !!reading && !!date && dateFor(reading.pos, reading.id) === date;
       if (!(await host.sessionCurrent(key.session)) || !current()) return { status: 'closed' };
+      if (reading && !eligible()) return { status: 'closed' };
       const access = webReviewed ? await reviewedNetwork() : 'origin';
       if (!current()) return { status: 'closed' };
       if (!access) return { status: 'unavailable' };
@@ -172,6 +188,15 @@ export function createControl(core: ICore, host: IHost) {
       const viewer = await browser.view(id, url);
       if (!current() || !(await host.sessionCurrent(key.session)) || !current())
         return { status: 'closed' };
+      let prefill: 'filled' | 'manual' | undefined;
+      if (reading) {
+        if (!date || !eligible()) return { status: 'closed' };
+        const authorize = async () =>
+          eligible() && !!(await host.sessionCurrent?.(key.session)) && eligible();
+        const filled = await browser.fillReadingDate?.(id, date, authorize, eligible);
+        if (!(await authorize()) || !eligible()) return { status: 'closed' };
+        prefill = filled ? 'filled' : 'manual';
+      }
       // A restart retains only the shutdown reference. Resuming visual access needs
       // a newly issued, authenticated viewer for which the exact target is known.
       screen = createScreen(core, host, browser, {
@@ -182,7 +207,12 @@ export function createControl(core: ICore, host: IHost) {
         revoke: stopSoon,
       });
       issued = true;
-      return { status: 'open', viewer, remainingMs: expires - core.now() };
+      return {
+        status: 'open',
+        viewer,
+        remainingMs: expires - core.now(),
+        ...(prefill ? { prefill } : {}),
+      };
     } catch {
       // Provider failures can contain signed addresses. Do not send them to the route logger.
       return { status: 'unavailable' };
@@ -210,8 +240,21 @@ export function createControl(core: ICore, host: IHost) {
       const url = remoteAddress(body['url']) ?? refuse('invalid');
       const fields = Object.keys(body).length;
       if (fields === 3) return open(key, url, false);
-      if (fields !== 4 || body['network'] !== 'web') return refuse('invalid');
-      return open(key, url, true);
+      if (body['network'] !== 'web') return refuse('invalid');
+      if (fields === 4) return open(key, url, true);
+      const pos = body['readingAt'];
+      const id = body['readingId'];
+      if (
+        fields !== 6 ||
+        url.href !== readingURL().href ||
+        typeof pos !== 'number' ||
+        !Number.isSafeInteger(pos) ||
+        pos <= 0 ||
+        typeof id !== 'string' ||
+        !/^[a-zA-Z0-9_-]{1,80}$/u.test(id)
+      )
+        return refuse('invalid');
+      return open(key, url, true, { pos, id });
     }
     if (action !== 'stop') {
       const request = screenAction(body, control);

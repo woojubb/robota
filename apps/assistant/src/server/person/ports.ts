@@ -68,6 +68,8 @@ export interface IWaitingWords {
 }
 
 export interface IHistoryEntry {
+  /** Only supplied when following the person's words across unbroken conversation positions. */
+  pos?: number;
   role: 'user' | 'assistant';
   text: string;
   at: number;
@@ -78,8 +80,10 @@ export interface IHistoryEntry {
 export interface IThread {
   /** Stores an item at the end and returns its position. The same `id` again changes nothing. */
   add(item: INewItem): number;
-  amend(pos: number, change: { cards?: TCardRef[]; undelivered?: true }): void;
+  amend(pos: number, change: { cards?: TCardRef[]; undelivered?: true; readingDate?: true }): void;
   item(pos: number): IItem | undefined;
+  /** Locate a reviewed input from a live card on this person's thread. */
+  readingDateAt(pos: number, id: string): string | undefined;
   /** Removes the words for good; the pages drop the items. Returns how many there were. */
   remove(positions: readonly number[]): number;
   /**
@@ -95,9 +99,19 @@ export interface IThread {
   /** These words belong to the turn now. */
   take(positions: readonly number[], turn: string): void;
   /** What was said before, the oldest first, as much as fits; not the words a turn answers now. */
-  history(bounds: { entries: number; chars: number; eachChars: number }): IHistoryEntry[];
+  history(bounds: {
+    entries: number;
+    chars: number;
+    eachChars: number;
+    /** For local reading cards only. Never pass these words to the agent. */
+    readingBefore?: number;
+  }): IHistoryEntry[];
   /** Items that contain one of the words, the newest first. */
-  find(words: readonly string[], limit: number): (IHistoryEntry & { pos: number })[];
+  find(
+    words: readonly string[],
+    limit: number,
+    forWhom?: 'person',
+  ): (IHistoryEntry & { pos: number })[];
 }
 
 export interface ITurns {

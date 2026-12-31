@@ -1,3 +1,5 @@
+import { readingDate, readingURL } from '../shared/requested-site';
+import { fillDate, type IReadingMethods } from './reading-form';
 import { pointIn } from '../shared/browser-point';
 import {
   validBrowserCapture,
@@ -8,7 +10,6 @@ import {
   scroll,
   targets,
   type IAnchor,
-  type INavigationMethods,
   type TMove,
   type TObservation,
   type TProgress,
@@ -21,8 +22,7 @@ interface IViewport {
   pageY: number;
   scale: number;
 }
-interface IMethods extends INavigationMethods {
-  'Page.getFrameTree': { frameTree: { frame: { id: string; loaderId: string; url: string } } };
+interface IMethods extends IReadingMethods {
   'Page.getLayoutMetrics': { cssVisualViewport: IViewport };
   'Page.captureScreenshot': { data: string };
   'Input.dispatchMouseEvent': unknown;
@@ -155,8 +155,10 @@ export function remotePage(
   binding: Pick<BrowserRun, 'connectSession'>,
   id: string,
   targetId: string,
-  origin: string,
+  initial: URL,
 ) {
+  const origin = initial.origin;
+  let freshReading = initial.href === readingURL().href;
   let previous: (IView & { links?: IAnchor[] }) | undefined;
   let ended = false;
   async function connected<T>(task: (send: TSend) => Promise<T>): Promise<T> {
@@ -182,7 +184,20 @@ export function remotePage(
       ended = true;
       previous = undefined;
     },
+    async fillReadingDate(date: string, current: () => Promise<boolean>, active: () => boolean) {
+      if (ended || !freshReading) return false;
+      freshReading = false;
+      try {
+        if (readingDate(date) !== date || !active() || !(await current()) || ended || !active())
+          return false;
+        return await connected((send) => fillDate(send, date, current, () => !ended && active()));
+      } catch {
+        // No retry. The person can review an uncertain selection on the live page.
+        return false;
+      }
+    },
     async snapshot() {
+      freshReading = false;
       previous = undefined;
       const frame = await connected((send) => picture(send, origin));
       if (ended) throw lost();
@@ -190,6 +205,7 @@ export function remotePage(
       return frame.capture;
     },
     async observe(): Promise<TObservation> {
+      freshReading = false;
       previous = undefined;
       return connected(async (send) => {
         const page = await state(send, origin);

@@ -1,3 +1,4 @@
+import { isDate } from '@robota-sdk/service-kit';
 import { checkedAddress } from './browser-destination';
 
 const PORTAL =
@@ -5,7 +6,7 @@ const PORTAL =
 const READING =
   /\uc6b4\uc138|\uc560\uc815\uc6b4|\uc5f0\uc560\uc6b4|\b(?:fortune(?!\s+500)|horoscope|love reading)\b/iu;
 const INTENT =
-  /\uac80\uc0c9|\ucc3e\uc544|\uccd0\s*\uc918|\uce58\uace0|\ubd10\s*\uc918|\ubcf4\uc5ec|\uc54c\ub824|\uc54c\uace0\s*\uc2f6|\uc5f4\uc5b4|\uac00\uc11c|\ud655\uc778|\b(?:open|search|look up|find|show|check|get|read)\b/iu;
+  /\uac80\uc0c9|\ucc3e\uc544|\uccd0\s*\uc918|\uce58\uace0|\ubd10\s*(?:\uc918|\uc8fc\uc2e4\ub798|\uc904\ub798|\uc8fc\uc138\uc694)|\uc811\uc18d|\ubcf4\uc5ec|\uc54c\ub824|\uc54c\uace0\s*\uc2f6|\uc5f4\uc5b4|\uac00\uc11c|\ud655\uc778|\b(?:open|search|look up|find|show|check|get|read)\b/iu;
 const OFFLINE =
   /\ub9d0\uace0|\ud558\uc9c0\s*\ub9c8|\uc9c0\s*\ub9d0|\uc9c0\s*\uc54a|\uc5c6\uc774|\b(?:offline|no web|not|don't|don’t|without|never|instead)\b/iu;
 // In a correction, the refusal can apply to a local answer rather than the site.
@@ -52,4 +53,22 @@ export function readingURL(): URL {
 
 export function readingDestination(text: string): URL | undefined {
   return readingIntent(text) === 'handoff' ? checkedAddress(readingURL().href) : undefined;
+}
+
+export const READING_CONTEXT_MS = 30 * 60_000;
+
+/** Only a complete date supplied on its own can be offered for a reviewed form. */
+export function readingDate(text: string): string | undefined {
+  const date = text
+    .trim()
+    .normalize('NFKC')
+    .replace(/^(?:\uc0dd\ub144\uc6d4\uc77c(?:\uc740|\uc774)?|date of birth|born|dob)\s*:?\s*/iu, '')
+    .replace(/(?:\uc774\uc57c|\uc785\ub2c8\ub2e4|\uc774\uc5d0\uc694|\uc608\uc694)?[.]?$/u, '')
+    .trim();
+  const fields = /^(\d{4})\ub144\s*(\d{1,2})\uc6d4\s*(\d{1,2})\uc77c$/u.exec(date);
+  const numeric = /^(\d{4})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{1,2})$/u.exec(date);
+  const parts = fields ? fields.slice(1) : numeric && [numeric[1], numeric[3], numeric[4]];
+  if (!parts) return;
+  const value = parts.map((part) => part.padStart(2, '0')).join('-');
+  return isDate(value) ? value : undefined;
 }
