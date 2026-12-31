@@ -8,6 +8,9 @@ const INTENT =
   /\uac80\uc0c9|\ucc3e\uc544|\uccd0\s*\uc918|\uce58\uace0|\ubd10\s*\uc918|\ubcf4\uc5ec|\uc54c\ub824|\uc54c\uace0\s*\uc2f6|\uc5f4\uc5b4|\uac00\uc11c|\ud655\uc778|\b(?:open|search|look up|find|show|check|get|read)\b/iu;
 const OFFLINE =
   /\ub9d0\uace0|\ud558\uc9c0\s*\ub9c8|\uc9c0\s*\ub9d0|\uc9c0\s*\uc54a|\uc5c6\uc774|\b(?:offline|no web|not|don't|don’t|without|never|instead)\b/iu;
+// In a correction, the refusal can apply to a local answer rather than the site.
+const REJECT_LOCAL =
+  /(?:desk|\uc790\uccb4|\uadf8\ub7f0|\uadf8\uac70|\uadf8\uac83|\ub85c\uceec)\s*(?:\uc6b4\uc138|\uacb0\uacfc|\uac70|\ub2f5\ubcc0)?\s*\ub9d0\uace0|\b(?:instead of|not|without|never|don’t|don't)\s+(?:(?:using|use)\s+)?(?:desk|(?:a |the )?local (?:reading|fortune))\b/giu;
 const DIFFERENT =
   /\ub0b4\uc77c|\uc5b4\uc81c|\uc8fc\uac04|\uc6d4\uac04|\uc2e0\ub144|\ub760\ubcc4|\ubcc4\uc790\ub9ac|\b(?:tomorrow|yesterday|weekly|monthly|annual)\b/iu;
 const LOOKUP =
@@ -19,7 +22,7 @@ export function readingIntent(text: string) {
   const request = text.trim().normalize('NFC');
   if (!READING.test(request)) return;
   if (PASSAGE.test(request)) return 'passage';
-  if (OFFLINE.test(request)) return;
+  if (OFFLINE.test(request.replace(REJECT_LOCAL, ' '))) return;
   if (!PORTAL.test(request)) return LOOKUP.test(request) ? 'lookup' : undefined;
   if (!INTENT.test(request) || DIFFERENT.test(request) || /@|[\r\n]/u.test(request))
     return 'lookup';

@@ -15,6 +15,10 @@ describe('the requested reading source', () => {
   it.each([
     ko.named,
     ko.quoted,
+    ko.corrected,
+    ko.switchSite,
+    'Search Naver for today’s fortune instead of using Desk',
+    'Please use Naver to check my fortune, not Desk',
     ko.source,
     'Search Naver for today’s fortune, especially my love life',
   ])('does not substitute a local reading or a different provider for %s', (input) => {
@@ -28,7 +32,7 @@ describe('the requested reading source', () => {
     expect(request.instructions).not.toContain('searches for today are used up');
   });
   it('recognizes bounded retries from the person, never from an earlier model answer', () => {
-    for (const words of [ko.repeat, ko.follow, ko.retrySite, 'Try again']) {
+    for (const words of [ko.repeat, ko.follow, ko.retrySite, ko.renew, 'Try again']) {
       expect(ask(words, [ko.named]).request.builtins).toBeUndefined();
       expect(ask(words, [ko.named, 'New topic']).request.web).toBeDefined();
     }
@@ -40,7 +44,14 @@ describe('the requested reading source', () => {
       agentStage({ history }).agent.compose({ words: ko.repeat, searches: 1 }).request.web,
     ).toBeDefined();
   });
-  it.each([ko.generic, ko.declined, ko.wrong, 'My love horoscope, no web'])(
+  it.each([
+    ko.generic,
+    ko.declined,
+    ko.wrong,
+    'My love horoscope, no web',
+    'Use Desk for my horoscope instead of Naver',
+    'Do not search Naver for today’s fortune',
+  ])(
     'keeps ordinary and offline relationship readings available for %s',
     (words) => {
       const { request } = ask(words, [ko.named], 0);
@@ -58,6 +69,21 @@ describe('the requested reading source', () => {
       expect(request.instructions).not.toContain('person opens the search');
     },
   );
+  it.each([
+    [ko.excerpt, 'passage the person shared'],
+    ['Search "daily fortune" on https://example.org/', 'repeat the address'],
+    [ko.different, 'repeat the address'],
+  ])('keeps restrictions on a retry following %s', (prior, instruction) => {
+    for (const retry of [ko.again, 'Try again']) {
+      const { request, searches } = ask(retry, [prior]);
+      expect(request.builtins).toBeUndefined();
+      expect(request.web).toBeUndefined();
+      expect(searches).toBe(0);
+      expect(request.instructions).toContain(instruction);
+      expect(request.instructions).not.toContain('person opens the search');
+      expect(request.instructions).not.toContain('searches for today are used up');
+    }
+  });
   it('uses the public lookup path when a different source is requested', () => {
     const { request } = ask(ko.different, [ko.named]);
     expect(request.web?.browser).toBe(true);

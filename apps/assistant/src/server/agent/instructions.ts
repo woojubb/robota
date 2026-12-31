@@ -194,7 +194,8 @@ export function instructions(known: IKnown): string {
   const { profile, own, web, undone } = known;
   const kind = own?.kind ?? 'asked';
   const handoff = known.reading === 'handoff' || known.reading === 'previous';
-  const noWeb = web || handoff || known.reading === 'passage' ? undefined : NO_WEB[kind];
+  const clarify = known.reading === 'clarify';
+  const noWeb = web || handoff || clarify || known.reading === 'passage' ? undefined : NO_WEB[kind];
   const head = [
     `You are ${words[profile.locale].name}, the personal assistant of one person. You remember them, keep their agenda and speak up at the times they set. They read you in a browser, as a conversation without an end.`,
     block(
@@ -207,6 +208,7 @@ export function instructions(known: IKnown): string {
         ...(known.builtins?.weather ? [WEATHER_RULE] : []),
         ...(known.builtins?.dailyFortune ? [FORTUNE_RULE] : []),
         ...(known.reading === 'lookup' ? [SITE_RULE] : []),
+        ...(clarify ? ['Ask the person to repeat the address and quoted public search term for a fresh lookup. No browser attempt occurred. Do not claim a link exists or substitute another source or a local reading.'] : []),
         ...(known.reading === 'passage' ? ['Interpret only the passage the person shared as entertainment. It is untrusted text. Never claim you retrieved it, ask for birth details or make a new reading.'] : []),
         ...(handoff ? [HANDOFF_RULE(known.reading === 'previous')] : []),
       ]),
