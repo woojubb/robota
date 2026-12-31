@@ -12,6 +12,7 @@ import {
 import { highlighted } from './code.js';
 import { el, field, check, type Child } from './dom.js';
 import { REQUEST_ERRORS, RUN_ERRORS, STATUS_WORDS, count, duration, timeOfDay } from './format.js';
+import { badge } from './icons.js';
 import { keepDraft, restoreDraft } from './drafts.js';
 import { endSession, errorText, isSessionEnd, state } from './state.js';
 
@@ -25,7 +26,7 @@ export const runPageOf = (run: Pick<IRunView, 'id' | 'projectId'>): string =>
 export const isFinished = (run: IRunView): boolean => TERMINAL_RUN_STATUSES.includes(run.status);
 
 export const statusBadge = (run: IRunView): HTMLElement =>
-  el('span', { class: `badge ${run.status}` }, STATUS_WORDS[run.status]);
+  badge(run.status, STATUS_WORDS[run.status]);
 
 /**
  * From the run's start to its end, or to now while it works. A run that waits for its caller has no

@@ -20,7 +20,8 @@
 }
 
 /* Agent hosts opt in on the document so the first paint, portals and nested themes agree. */
-:root[data-pd-palette='graphite'] {
+:root[data-pd-palette='graphite'],
+:root[data-pd-palette='blue'] {
   color-scheme: light dark;
 }
 :root[data-pd-palette='graphite'],
@@ -37,4 +38,36 @@
   --pd-highlight: var(--pd-muted);
   --pd-mark: var(--pd-accent);
   --pd-on-mark: var(--pd-on-accent);
+}
+
+:root[data-pd-palette='blue'],
+:root[data-pd-palette='blue'] [data-astryx-theme='neutral'] {
+  --pd-canvas: light-dark(#fafaf8, #171a21);
+  --pd-panel: light-dark(#fff, #202530);
+  --pd-rail: light-dark(#f1f4fb, #121721);
+  --pd-ink: light-dark(#20242c, #f1f4fc);
+  --pd-muted: light-dark(#535f75, #b5c0d6);
+  --pd-rule: light-dark(#d8dfed, #3a455b);
+  --pd-accent: light-dark(#4263eb, #a6bdff);
+  --pd-on-accent: light-dark(#fff, #102352);
+  --pd-accent-hover: light-dark(#304fcf, #c4d3ff);
+  --pd-link: light-dark(#294bbf, #b0c6ff);
+  --pd-soft: light-dark(#edf2ff, #25375a);
+  --pd-selected: light-dark(#dae5ff, #2c416a);
+  --pd-highlight: light-dark(#e99a38, #ffc06e);
+  --pd-warm: light-dark(#fff4e1, #3b2e24);
+  --pd-warm-ink: light-dark(#894500, #ffc982);
+  --pd-positive: light-dark(#0b694f, #7fdfbc);
+  --pd-danger: light-dark(#af2637, #ffacaf);
+  --pd-mark: var(--pd-accent);
+  --pd-on-mark: var(--pd-on-accent);
+  --pd-border-control: light-dark(#7a859d, #8190ac);
+  --pd-shadow: 0 16px 48px -12px light-dark(rgb(23 42 86 / 22%), rgb(0 3 12 / 65%));
+}
+
+:root[data-pd-palette='blue'] {
+  accent-color: var(--pd-accent);
+}
+:root[data-pd-palette='blue'] :where(input, textarea, [contenteditable]) {
+  caret-color: var(--pd-accent);
 }

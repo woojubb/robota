@@ -12,7 +12,7 @@
   font: 500 0.875rem/1.4 var(--sans);
 }
 .thread-search .find-trigger:hover {
-  color: var(--action);
+  color: var(--pd-link);
   background: var(--sunk);
 }
 .thread-find {
@@ -53,8 +53,8 @@
   background: var(--sunk);
 }
 .thread-matches mark {
-  color: inherit;
-  background: transparent;
+  color: var(--now);
+  background: var(--now-tint);
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 0.17em;

@@ -6,6 +6,7 @@
 import type { ISessionView } from '@robota-sdk/agent-platform/client';
 import { el, external, field, link, passwordField, type Child } from '../dom.js';
 import { isDeadLink } from '../format.js';
+import { icon } from '../icons.js';
 import { client, errorText, goOn, links, onSubmit, state } from '../state.js';
 
 /** Told who signed in, and the form they did it in. */
@@ -14,7 +15,7 @@ type TDone = (session: ISessionView, from: Node) => void;
 const RESEND_SECONDS = 60;
 
 const page = (title: string, ...content: Child[]): HTMLElement =>
-  el('article', { class: 'auth' }, el('h1', {}, title), ...content);
+  el('article', { class: 'auth' }, icon('account'), el('h1', {}, title), ...content);
 
 const alertLine = (): HTMLElement => el('p', { class: 'form-error', attrs: { role: 'alert' } });
 

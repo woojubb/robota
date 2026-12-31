@@ -2,6 +2,7 @@
   margin-top: 0.5rem;
 }
 .entry-at {
+  color: var(--now);
   display: flex;
   flex-wrap: wrap;
   gap: 0 0.625rem;

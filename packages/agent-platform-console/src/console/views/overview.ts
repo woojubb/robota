@@ -7,6 +7,7 @@ import { codeBlock } from '../code.js';
 import { firstCommand, guideOf } from '../description.js';
 import { el, instant, link, poll, table } from '../dom.js';
 import { count, effectiveLimits, leftToday, runsStarted, untilReset } from '../format.js';
+import { icon } from '../icons.js';
 import { client, guard, state } from '../state.js';
 import { isFinished, runDuration, runUsage, statusBadge, timeline, unitOf } from '../timeline.js';
 import { issueFirstKey, secretLine, starter } from './keys.js';
@@ -158,7 +159,7 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
       el(
         'div',
         {},
-        el('dt', {}, 'Project runs'),
+        el('dt', {}, icon('usage'), 'Project runs'),
         el(
           'dd',
           {},
@@ -170,7 +171,7 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
       el(
         'div',
         {},
-        el('dt', {}, 'Concurrent limit'),
+        el('dt', {}, icon('concurrent'), 'Concurrent limit'),
         el(
           'dd',
           {},
@@ -179,7 +180,7 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
           ),
         ),
       ),
-      el('div', {}, el('dt', {}, 'Reset time'), el('dd', {}, '00:00 UTC')),
+      el('div', {}, el('dt', {}, icon('clock'), 'Reset time'), el('dd', {}, '00:00 UTC')),
     ),
     el(
       'ul',

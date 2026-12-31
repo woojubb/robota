@@ -96,15 +96,16 @@
   width: 1.75rem;
   height: 1.75rem;
   padding: 0.3rem;
-  color: var(--action);
-  background: var(--rail-paper);
-  border: 1px solid var(--rule);
+  color: var(--pd-link);
+  background: var(--sunk);
+  border: 1px solid color-mix(in srgb, var(--action) 25%, var(--sunk));
   border-radius: 50%;
   box-shadow: 0 0 0 3px var(--paper);
 }
 .at[data-asks] .time .icon {
   color: var(--now);
   background: var(--now-tint);
+  border-color: var(--now-rule);
 }
 .at:has(.mine) > .time {
   top: 1.0625rem;
@@ -114,7 +115,7 @@
   font-weight: 600;
 }
 .at[data-asks] > .time::after {
-  background: var(--now);
+  background: var(--now-dot);
 }
 /* Where the address led: the ground shows it for a moment. */
 .at[data-found] {
@@ -125,8 +126,8 @@
 }
 @keyframes found {
   from {
-    background-color: var(--sunk);
-    box-shadow: 0 0 0 0.5rem var(--sunk);
+    background-color: var(--now-tint);
+    box-shadow: 0 0 0 0.5rem var(--now-tint);
     border-radius: 1px;
   }
 }
@@ -142,7 +143,7 @@
   max-width: 94%;
   margin-left: auto;
   padding: 0.6875rem 1rem;
-  border-radius: var(--radius-large);
+  border-radius: var(--radius-large) var(--radius-large) 4px var(--radius-large);
   background: var(--me);
   font-weight: 450;
   color: var(--on-me);
@@ -188,8 +189,8 @@
 }
 .schedule-message:hover,
 .schedule-message:focus-visible {
-  background: var(--sunk);
-  color: var(--ink);
+  background: var(--now-tint);
+  color: var(--now);
 }
 .take-back {
   opacity: 0;
@@ -237,6 +238,10 @@
 .said ul {
   list-style: disc;
 }
+.said li::marker,
+.said a {
+  color: var(--pd-link);
+}
 .did,
 .remark,
 .sources {
@@ -247,7 +252,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  color: var(--action);
+  color: var(--pd-link);
   gap: 0.125rem 0.5rem;
   margin-bottom: 0.25rem;
   line-height: var(--first-line);
@@ -304,7 +309,7 @@
   text-decoration: none;
   background: var(--rail-paper);
   border: 1px solid var(--rule);
-  color: var(--action);
+  color: var(--pd-link);
 }
 .sources a:hover {
   background: var(--sunk);
@@ -361,13 +366,13 @@
 }
 .turn[data-state='working']::after {
   background: var(--action);
-  box-shadow: 0 0 0 4px var(--now-tint);
+  box-shadow: 0 0 0 4px var(--sunk);
 }
 .turn[data-state='failed'] {
   color: var(--ink);
 }
 .turn[data-state='failed']::after {
-  background: var(--now);
+  background: var(--danger);
 }
 .turn > p {
   max-width: 34rem;
@@ -494,7 +499,7 @@
   right: -1.625rem;
   width: 0.75rem;
   height: 0.75rem;
-  background: var(--now);
+  background: var(--now-dot);
   box-shadow: 0 0 0 4px var(--now-tint);
 }
 .writing {
@@ -510,7 +515,7 @@
   background: var(--surface);
 }
 .writing:focus-within {
-  border-color: var(--ink);
+  border-color: var(--focus);
   box-shadow: 0 0 0 3px var(--sunk);
 }
 .writing textarea:focus-visible {
@@ -548,7 +553,7 @@
 }
 .writing button[aria-disabled='true'] {
   background: var(--sunk);
-  color: var(--ink-soft);
+  color: var(--pd-link);
   opacity: 1;
   cursor: default;
 }
@@ -590,7 +595,7 @@
 .next b {
   min-width: 0;
   overflow-wrap: anywhere;
-  color: var(--ink);
+  color: var(--now);
   font-weight: 500;
 }
 

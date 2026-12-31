@@ -65,14 +65,17 @@ describe('each page', () => {
     expect(body).toContain('href="https://www.data.go.kr/data/15084084/openapi.do"');
   });
 
-  it.each(LOCALES)('discloses temporary search restrictions and weather services in %s', (locale) => {
-    const { body } = renderPage('terms', locale, ORIGIN);
-    expect(body).toContain('href="https://api-dashboard.search.brave.com/terms-of-service"');
-    const privacy = renderPage('privacy', locale, ORIGIN).body;
-    expect(privacy).toContain('Brave');
-    expect(privacy).toContain('MET Norway');
-    expect(privacy).toContain(siteWords[locale].questions.kma);
-  });
+  it.each(LOCALES)(
+    'discloses temporary search restrictions and weather services in %s',
+    (locale) => {
+      const { body } = renderPage('terms', locale, ORIGIN);
+      expect(body).toContain('href="https://api-dashboard.search.brave.com/terms-of-service"');
+      const privacy = renderPage('privacy', locale, ORIGIN).body;
+      expect(privacy).toContain('Brave');
+      expect(privacy).toContain('MET Norway');
+      expect(privacy).toContain(siteWords[locale].questions.kma);
+    },
+  );
 
   it('states the real days in the privacy text', () => {
     for (const locale of LOCALES)
@@ -88,7 +91,7 @@ describe('the files of the build', () => {
   it('are every page in both languages, with a script only on the first', () => {
     for (const { page, locale } of pages) {
       const html = files.get(`${page}-${locale}.html`) ?? '';
-      expect(html).toContain(`<html lang="${locale}">`);
+      expect(html).toContain(`<html lang="${locale}" data-pd-palette="blue">`);
       expect(html.includes('<script')).toBe(page === 'landing');
     }
   });

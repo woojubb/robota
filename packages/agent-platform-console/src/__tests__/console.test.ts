@@ -76,6 +76,7 @@ describe('embedded console', () => {
 
   it('ships the design theme with the page without fetching styles or fonts at runtime', () => {
     expect(CONSOLE_FILES['/']?.body).toContain('data-astryx-theme="neutral"');
+    expect(CONSOLE_FILES['/']?.body).toContain('data-pd-palette="blue"');
     const css = CONSOLE_FILES['/console/style.css']?.body ?? '';
     expect(css).toContain('--color-text-primary:');
     expect(css).toContain('--radius-element:');

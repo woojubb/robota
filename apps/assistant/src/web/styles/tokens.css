@@ -11,12 +11,14 @@
   --line: var(--rule);
   --me: var(--pd-soft);
   --on-me: var(--pd-ink);
-  --now: var(--pd-accent);
-  --on-now: var(--pd-on-accent);
-  --now-tint: color-mix(in srgb, var(--now) 7%, var(--surface));
+  /* Amber follows the time line and requests for attention. Actions stay blue. */
+  --now: var(--pd-warm-ink);
+  --now-dot: var(--pd-highlight);
+  --now-tint: var(--pd-warm);
+  --now-rule: color-mix(in srgb, var(--now-dot) 52%, var(--rule));
   --action: var(--pd-accent);
   --on-action: var(--pd-on-accent);
-  --on-state: var(--pd-accent);
+  --on-state: var(--pd-positive);
   --danger: var(--pd-danger);
   --focus: var(--pd-accent);
   --shadow: var(--pd-shadow);

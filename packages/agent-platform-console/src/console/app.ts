@@ -30,8 +30,6 @@ const title = document.title;
 
 function renderFrame(): void {
   const { signedIn, signIn: offered, signUp: open, account } = state.session;
-  if (signedIn) document.documentElement.dataset.pdPalette = 'graphite';
-  else delete document.documentElement.dataset.pdPalette;
   const items = signedIn
     ? [
         link('#/projects', 'Projects', 'pd-nav-item'),
@@ -50,9 +48,9 @@ function renderFrame(): void {
         ),
       ]
     : [
-        links.offer.title ? link('#/plan', 'Pricing') : null,
-        link('#/docs', 'API guide'),
-        offered ? link('#/sign-in', 'Sign in') : null,
+        links.offer.title ? link('#/plan', 'Pricing', 'pd-nav-item') : null,
+        link('#/docs', 'API guide', 'pd-nav-item'),
+        offered ? link('#/sign-in', 'Sign in', 'pd-nav-item') : null,
         open ? link('#/sign-up', 'Get started', 'button small') : null,
       ];
   const nav = byId('nav');

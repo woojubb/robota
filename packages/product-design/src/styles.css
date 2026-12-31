@@ -20,7 +20,7 @@ div[data-astryx-theme='neutral'] {
 }
 
 /* Interpolating both ink and surface makes text disappear mid-way through a system theme change. */
-:root[data-pd-palette='graphite'] .transition-colors {
+:root:is([data-pd-palette='graphite'], [data-pd-palette='blue']) .transition-colors {
   transition-property: none;
 }
 :root[data-pd-palette='graphite'] .agent-ui,
