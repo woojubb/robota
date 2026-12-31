@@ -10,32 +10,6 @@ import { getMarketingHomeGraph, type MarketingLocale } from '../lib/marketing';
 import en from '../messages/en.json';
 import ko from '../messages/ko.json';
 
-const ibmPlexSans = localFont({
-  src: [
-    {
-      path: '../fonts/ibm-plex-sans/ibm-plex-sans-latin-400-normal.woff2',
-      weight: '400',
-      style: 'normal',
-    },
-    {
-      path: '../fonts/ibm-plex-sans/ibm-plex-sans-latin-500-normal.woff2',
-      weight: '500',
-      style: 'normal',
-    },
-    {
-      path: '../fonts/ibm-plex-sans/ibm-plex-sans-latin-600-normal.woff2',
-      weight: '600',
-      style: 'normal',
-    },
-    {
-      path: '../fonts/ibm-plex-sans/ibm-plex-sans-latin-700-normal.woff2',
-      weight: '700',
-      style: 'normal',
-    },
-  ],
-  variable: '--font-ibm-plex-sans',
-  display: 'swap',
-});
 const ibmPlexMono = localFont({
   src: [
     {
@@ -51,7 +25,7 @@ const ibmPlexMono = localFont({
 export function MarketingDocument({ locale, children }: { locale: MarketingLocale; children: ReactNode }) {
   const messages = locale === 'ko' ? ko : en;
   return (
-    <html lang={locale} className={`${ibmPlexSans.variable} ${ibmPlexMono.variable}`}>
+    <html lang={locale} data-pd-palette="graphite" className={ibmPlexMono.variable}>
       <body>
         <ProductTheme>
           <NextIntlClientProvider locale={locale} messages={{ common: messages.common }}>

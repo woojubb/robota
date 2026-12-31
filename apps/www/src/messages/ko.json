@@ -19,6 +19,7 @@
         "whyProduct": "__PRODUCT_DISPLAY_NAME__ 소개",
         "showcase": "쇼케이스",
         "roadmap": "로드맵",
+        "beta": "공개 베타",
         "documentation": "문서",
         "gettingStarted": "시작하기",
         "github": "GitHub",
@@ -50,9 +51,9 @@
     "description": "TypeScript SDK로 에이전트를 만들거나 같은 공개 구성 요소로 만든 코딩 CLI를 사용해 보세요. 두 제품 모두 베타 패키지로 제공됩니다.",
     "comingSoonTitle": "시작 방법을 고르세요",
     "comingSoonBody": "CLI에는 Node.js 22.12 이상과 프로바이더 API 키 또는 실행 중인 로컬 모델 서버가 필요합니다. SDK에 필요한 준비 사항은 선택한 프로바이더와 호스트에 따라 다릅니다. 정식 버전이 나오기 전에 베타 API가 바뀔 수 있습니다.",
-    "ctaDocs": "CLI 설정하기 →",
-    "ctaGithub": "GitHub에 의견 남기기 ↗",
-    "ctaSdkDocs": "SDK로 에이전트 만들기(영문 가이드) →"
+    "ctaDocs": "CLI 설정하기",
+    "ctaGithub": "GitHub에 의견 남기기",
+    "ctaSdkDocs": "SDK로 에이전트 만들기(영문 가이드)"
   },
   "compare": {
     "title": "__PRODUCT_DISPLAY_NAME__로 무엇을 할 수 있나요?",
@@ -78,11 +79,11 @@
         }
       ]
     },
-    "tryButton": "SDK와 CLI 시작 방법 보기 →",
+    "tryButton": "SDK와 CLI 시작 방법 보기",
     "proofLinks": {
-      "providers": "프로바이더 설정(영문) ↗",
-      "local": "로컬 모델 설정(영문) ↗",
-      "license": "라이선스 조건(영문) ↗"
+      "providers": "프로바이더 설정(영문)",
+      "local": "로컬 모델 설정(영문)",
+      "license": "라이선스 조건(영문)"
     }
   },
   "enterprise": {
@@ -91,8 +92,8 @@
     "contact": {
       "title": "상용 라이선스",
       "description": "__PRODUCT_DISPLAY_NAME__는 AGPL-3.0으로 사용할 수 있습니다. AGPL 의무를 충족하기 어려운 용도라면 상용 라이선스를 선택할 수 있습니다. 라이선스 관련 질문은 GitHub Discussions에 남겨 주세요. 인증 정보나 민감한 보안 정보는 게시하지 마세요.",
-      "githubDiscussions": "GitHub에서 라이선스 문의 ↗",
-      "licensingTerms": "라이선스 조건 보기(영문) ↗"
+      "githubDiscussions": "GitHub에서 라이선스 문의",
+      "licensingTerms": "라이선스 조건 보기(영문)"
     },
     "security": {
       "title": "배포와 데이터 흐름",
@@ -231,7 +232,7 @@
       "heading": "개발 기록",
       "basis": "main의 최근 변경 {total}건",
       "date": "{date} UTC 기준",
-      "method": "관련 코드나 테스트가 바뀔 때마다 한 칸에 표시합니다. 오른쪽이 최신이며 카드를 열면 변경 내역을 볼 수 있습니다. 변경 기록만으로 기능 검증이나 출시 여부를 판단할 수는 없습니다.",
+      "method": "관련 코드나 테스트가 바뀔 때마다 한 칸에 표시합니다. 오른쪽이 최신이며 주제를 펼치면 변경 내역을 볼 수 있습니다. 변경 기록만으로 기능 검증이나 출시 여부를 판단할 수는 없습니다.",
       "rules": "집계 규칙",
       "unavailable": "이번 빌드의 개발 기록을 가져오지 못했습니다. 각 과제를 열면 관련 자료를 볼 수 있습니다.",
       "count": "변경 {count}건",
@@ -382,9 +383,9 @@
       "소스 코드나 실행 중인 데모를 공개해야 합니다.",
       "PR을 보낼 때 정상적으로 작동해야 합니다."
     ],
-    "submitButton": "Pull Request 열기 ↗",
-    "sourceLink": "CLI 소스 보기 ↗",
-    "liveLink": "라이브 데모 ↗",
+    "submitButton": "Pull Request 열기",
+    "sourceLink": "CLI 소스 보기",
+    "liveLink": "라이브 데모",
     "projects": [
       {
         "name": "__PRODUCT_DISPLAY_NAME__ CLI",

@@ -1,5 +1,6 @@
 'use client';
 
+import { Action } from '@robota-sdk/product-design';
 import Script from 'next/script';
 import { usePathname } from 'next/navigation';
 import { createPortal } from 'react-dom';
@@ -82,15 +83,15 @@ export function SiteAnalytics({ measurementId, locale }: { measurementId?: strin
     <section className="analytics-choice" aria-label={copy.label}>
       <p>{copy.description}</p>
       <div>
-        <button type="button" onClick={() => choose('rejected')}>{copy.reject}</button>
-        <button type="button" onClick={() => choose('accepted')}>{copy.accept}</button>
+        <Action className="site-action" label={copy.reject} onClick={() => choose('rejected')} />
+        <Action className="site-action" label={copy.accept} onClick={() => choose('accepted')} />
       </div>
     </section>
   );
   return <>
     {choice === 'accepted' && <Script id="site-google-analytics" src={`https://www.googletagmanager.com/gtag/js?id=${validId}`} strategy="afterInteractive" onReady={() => setReady(true)} />}
     <div className="analytics-settings">
-      <button type="button" onClick={() => setSettingsOpen(true)}>{copy.settings}</button>
+      <Action className="site-action" variant="ghost" label={copy.settings} onClick={() => setSettingsOpen(true)} />
     </div>
     {choice === null || settingsOpen ? (slot ? createPortal(notice, slot) : notice) : null}
   </>;

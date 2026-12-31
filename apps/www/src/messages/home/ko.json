@@ -41,7 +41,6 @@
     "architecture": "구조",
     "install": "설치"
   },
-  "proofEyebrow": "공통 기반",
   "proofTitle": "구성 요소를 살펴보고 첫 질문을 보내세요.",
   "proofLead": "agent-framework로 세션, 도구, 권한 검사를 함께 구성할 수 있습니다. 코딩 CLI도 이 프레임워크로 만든 공식 인터페이스입니다. 직접 만든 Node.js 앱에서도 같은 프레임워크를 사용할 수 있습니다.",
   "sdkLabel": "에이전트 프레임워크",
@@ -57,7 +56,6 @@
   "copyFailed": "복사하지 못했습니다. 코드를 선택해 복사하세요.",
   "exampleNote": "이 SDK 예제는 @robota-sdk/agent-framework/node의 Node 호스트를 사용합니다. 모델을 불러온 OpenAI 호환 서버와 해당 모델의 ID도 필요합니다. 로컬 포트 번호는 예시입니다. 'local' API 키는 인증이 없는 서버에서 쓰는 임시 값입니다. 서버에서 인증을 요구하면 해당 인증 정보로 바꾸세요. 예제에 실제 모델 응답을 싣지는 않았습니다.",
   "codeSource": "프레임워크 소스 보기",
-  "tasksEyebrow": "첫 작업 선택",
   "tasksTitle": "시작 방법을 고르세요.",
   "prereqLabel": "시작하기 전에",
   "tasks": [
@@ -74,9 +72,8 @@
       "action": "CLI 설정 가이드"
     }
   ],
-  "featuresEyebrow": "SDK와 CLI의 기능",
   "featuresTitle": "지금 쓸 수 있는 기능",
-  "featuresLead": "아래 기능은 모두 공개 SDK 패키지나 이 패키지로 만든 코딩 CLI에서 사용할 수 있습니다. 각 카드에 관련 패키지, 클래스, 플래그, 명령 이름과 자세한 사용 가이드를 정리했습니다.",
+  "featuresLead": "주제를 펼치면 SDK와 CLI에서 제공하는 기능별 패키지와 명령어, 사용 가이드를 확인할 수 있습니다.",
   "guideLink": "가이드(영문)",
   "sourceLink": "패키지 README(영문)",
   "featureGroups": {
@@ -239,7 +236,6 @@
       "body": "설정, 프로바이더, 작업 공간 신뢰 여부, 플러그인을 한 보고서에서 점검할 수 있습니다. 로컬에서 토큰 사용량과 비용을 요약하며, 이때 대화 내용을 전송하지 않습니다. 대화 내용을 제외한 지표를 내보내거나 코드로 평가를 실행할 수도 있습니다."
     }
   },
-  "cliEyebrow": "코딩 CLI",
   "cliTitle": "터미널에서 에이전트를 실행하세요.",
   "cliLead": "터미널에서 대화하거나 스크립트로 작업을 자동화하세요. npm CLI에서는 원할 때 로컬 브라우저 화면도 열 수 있습니다.",
   "cliFlows": [
@@ -271,7 +267,6 @@
   "shellLabel": "셸에서",
   "sessionLabel": "세션 안에서",
   "cliGuideLink": "CLI 레퍼런스(영문)",
-  "safetyEyebrow": "권한과 안전",
   "safetyTitle": "에이전트가 할 수 있는 일을 정하세요.",
   "safetyLead": "deny, ask, allow 규칙을 먼저 확인한 뒤 권한 모드를 적용합니다. 실행할 때 모드를 정하거나 세션 안에서 바꿀 수 있습니다.",
   "modeTableCaption": "권한 모드별 허용 범위",
@@ -324,7 +319,6 @@
     }
   ],
   "safetyLink": "권한과 훅 가이드(영문)",
-  "architectureEyebrow": "구조",
   "architectureTitle": "라이브러리를 조합해 제품을 만드세요.",
   "architectureLead": "packages/의 라이브러리는 특정 제품에 종속되지 않아 재사용할 수 있습니다. CLI와 앱은 이 라이브러리를 목적에 맞게 조합해 만듭니다. 각 계층은 아래 계층에만 의존합니다.",
   "layers": {
@@ -371,7 +365,6 @@
     }
   },
   "packagesLink": "패키지 목록(영문)",
-  "installEyebrow": "설치",
   "installTitle": "실행 방법을 고르세요.",
   "installLead": "npm CLI와 Node 예제에는 Node.js 22.12 이상이 필요합니다. 단독 실행형 CLI는 Node.js 없이 사용할 수 있습니다.",
   "installOptions": {
@@ -399,7 +392,6 @@
   "binaryUnix": "macOS / Linux",
   "binaryWindows": "Windows PowerShell",
   "releasesLink": "전체 릴리스 보기",
-  "fitEyebrow": "소스와 라이선스",
   "fitTitle": "소스와 사용 조건을 확인하세요.",
   "fitLead": "공개 소스에서 SDK와 CLI의 구성 방식을 확인할 수 있습니다. 작업에 맞는 패키지와 소스부터 살펴보세요.",
   "fitItems": [
@@ -417,12 +409,10 @@
     }
   ],
   "fitLink": "쇼케이스 보기",
-  "visionEyebrow": "장기 목표",
   "visionTitle": "에이전트가 서로를 개발하고 개선하는 것이 목표입니다.",
   "visionBody": "프로젝트가 장기적으로 추구하는 목표이며, 현재 제공을 보장하는 기능은 아닙니다. 지금은 SDK와 코딩 CLI에서 사용할 프로바이더와 도구, 호스트의 동작 방식을 직접 정할 수 있습니다. 앞으로 시스템을 개선하고 실제 결과를 확인하며 안정적인 자율 개발이 가능한지 입증해야 합니다.",
   "roadmapNote": "개발 우선순위와 관련 코드, 테스트가 언제 바뀌었는지 확인하세요.",
   "roadmapLink": "로드맵 보기",
-  "faqEyebrow": "시작 전 확인",
   "faqTitle": "자주 묻는 질문",
   "faqs": [
     {

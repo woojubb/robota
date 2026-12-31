@@ -19,6 +19,7 @@
         "whyProduct": "Why __PRODUCT_DISPLAY_NAME__",
         "showcase": "Showcase",
         "roadmap": "Roadmap",
+        "beta": "Public beta",
         "documentation": "Documentation",
         "gettingStarted": "Getting Started",
         "github": "GitHub",
@@ -50,9 +51,9 @@
     "description": "Build an agent with the TypeScript SDK or use the coding CLI built from the same public components. Both are available as beta packages.",
     "comingSoonTitle": "Choose a starting path",
     "comingSoonBody": "The CLI needs Node.js 22.12 or later and a provider key or running local model. SDK setup depends on the provider and host you choose. Beta APIs may change before a stable release.",
-    "ctaDocs": "Set up the CLI →",
-    "ctaGithub": "Share feedback on GitHub ↗",
-    "ctaSdkDocs": "Build with the SDK →"
+    "ctaDocs": "Set up the CLI",
+    "ctaGithub": "Share feedback on GitHub",
+    "ctaSdkDocs": "Build with the SDK"
   },
   "compare": {
     "title": "Why __PRODUCT_DISPLAY_NAME__?",
@@ -78,11 +79,11 @@
         }
       ]
     },
-    "tryButton": "Explore SDK and CLI setup →",
+    "tryButton": "Explore SDK and CLI setup",
     "proofLinks": {
-      "providers": "Provider setup ↗",
-      "local": "Local model setup ↗",
-      "license": "Licensing terms ↗"
+      "providers": "Provider setup",
+      "local": "Local model setup",
+      "license": "Licensing terms"
     }
   },
   "enterprise": {
@@ -91,8 +92,8 @@
     "contact": {
       "title": "Commercial licensing",
       "description": "__PRODUCT_DISPLAY_NAME__ is available under AGPL-3.0 or a commercial license for uses that cannot meet AGPL obligations. Open a GitHub Discussion to ask about licensing; do not include credentials or sensitive security details.",
-      "githubDiscussions": "Discuss licensing on GitHub ↗",
-      "licensingTerms": "Read licensing terms ↗"
+      "githubDiscussions": "Discuss licensing on GitHub",
+      "licensingTerms": "Read licensing terms"
     },
     "security": {
       "title": "Deployment and data flow",
@@ -231,7 +232,7 @@
       "heading": "Development activity",
       "basis": "Last {total, plural, one {# change} other {# changes}} on main",
       "date": "Through {date} UTC",
-      "method": "Each mark is a change to related code or tests, with the newest on the right. Open a card for the commits. A change alone doesn’t establish that a feature works or has shipped.",
+      "method": "Each mark is a change to related code or tests, with the newest on the right. Expand a topic to see the commits. A change alone doesn’t establish that a feature works or has shipped.",
       "rules": "How we count",
       "unavailable": "History is unavailable for this build. You can still inspect the work behind each priority.",
       "count": "{count, plural, one {# change} other {# changes}}",
@@ -382,9 +383,9 @@
       "Public source code or live demo required",
       "Must be working as of the PR date"
     ],
-    "submitButton": "Open a Pull Request ↗",
-    "sourceLink": "Inspect CLI source ↗",
-    "liveLink": "Live demo ↗",
+    "submitButton": "Open a Pull Request",
+    "sourceLink": "Inspect CLI source",
+    "liveLink": "Live demo",
     "projects": [
       {
         "name": "__PRODUCT_DISPLAY_NAME__ CLI",

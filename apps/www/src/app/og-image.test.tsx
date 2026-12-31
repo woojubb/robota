@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/product-config.generated', () => ({
-  productPublicConfig: { identity: { displayName: 'Selected Product' } },
+const identity = vi.hoisted(() => ({
+  displayName: 'Selected Product',
+  websiteUrl: undefined as string | undefined,
+  repositoryUrl: undefined as string | undefined,
 }));
+vi.mock('@/lib/product-config.generated', () => ({ productPublicConfig: { identity } }));
 
 import { getOgCopy } from '@/lib/og-image';
 import expected from './__fixtures__/og-copy.json';
@@ -16,6 +19,18 @@ describe('localized exported social images', () => {
     expect(getOgCopy('ko').heading).toContain(expected.koHeadingWord);
     expect(getOgCopy('en').footer).toContain('Provider charges');
     expect(getOgCopy('ko').license).toContain(expected.koLicense);
+    expect(getOgCopy('en').paths.map((item) => item.label)).toEqual(['SDK', 'CLI']);
+  });
+
+  it.each(['ko', 'en'] as const)('promotes both services on the official %s preview', (locale) => {
+    const original = { ...identity };
+    try {
+      identity.websiteUrl = 'https://robota.io';
+      identity.repositoryUrl = 'https://github.com/woojubb/robota';
+      expect(getOgCopy(locale).paths.map((item) => item.label)).toEqual(['Robota Console', 'Robota Desk']);
+    } finally {
+      Object.assign(identity, original);
+    }
   });
 
   it.each([

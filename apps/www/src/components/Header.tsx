@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowUpRight, Globe, Menu, X } from 'lucide-react';
 import { ProductMark } from '@robota-sdk/product-design';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
@@ -56,18 +57,17 @@ export function Header() {
     { href: marketingPath(locale, 'roadmap'), label: t('nav.roadmap') },
   ];
   const navigation = links.map(({ href, label, language, className }) => (
-    <a key={href} href={href} hrefLang={language} className={className} onClick={() => setMenuOpen(false)}>
-      {label}<span aria-hidden="true">↗</span>
+    <a key={href} href={href} hrefLang={language} aria-current={pathname === href ? 'page' : undefined} className={className} onClick={() => setMenuOpen(false)}>
+      {label}<ArrowUpRight aria-hidden="true" size={16} />
     </a>
   ));
 
   return (
     <header className="site-header">
-      <div className="site-header-inner">
+      <div className="site-width site-header-inner">
         <a href={marketingPath(locale)} className="site-brand" aria-label={`${productPublicConfig.identity.displayName} — ${t('a11y.home')}`}>
           <ProductMark className="site-brand-mark" />
           <span>{productPublicConfig.identity.displayName}</span>
-          <span className="site-beta">beta</span>
         </a>
 
         <nav className="site-desktop-nav" aria-label={t('a11y.mainNavigation')}>
@@ -75,8 +75,8 @@ export function Header() {
         </nav>
 
         <div className="site-header-actions">
-          <a className="site-language" href={otherLocaleHref} hrefLang={otherLocale} lang={otherLocale} aria-label={switchLabels[otherLocale]}>{t(`lang.${otherLocale}`)}</a>
-          {repoUrl && <a className="site-repo-link" href={repoUrl}>{t('nav.github')} <span aria-hidden="true">↗</span></a>}
+          <a className="site-language" href={otherLocaleHref} hrefLang={otherLocale} lang={otherLocale} aria-label={switchLabels[otherLocale]}><Globe size={16} aria-hidden="true" />{t(`lang.${otherLocale}`)}</a>
+          {repoUrl && <a className="site-repo-link" href={repoUrl}>{t('nav.github')} <ArrowUpRight aria-hidden="true" size={16} /></a>}
           <button
             ref={menuButton}
             className="site-menu-toggle"
@@ -85,18 +85,18 @@ export function Header() {
             aria-expanded={menuOpen}
             aria-label={menuOpen ? t('a11y.closeMenu') : t('a11y.openMenu')}
             onClick={() => setMenuOpen((value) => !value)}
-          ><span aria-hidden="true">{menuOpen ? '×' : '☰'}</span></button>
+          >{menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}</button>
         </div>
       </div>
       <nav
         ref={mobileNav}
-        className="site-mobile-nav"
+        className="site-width site-mobile-nav"
         id="site-mobile-navigation"
         aria-label={t('a11y.mobileNavigation')}
         hidden={!menuOpen}
       >
         {navigation}
-        {repoUrl && <a href={repoUrl} onClick={() => setMenuOpen(false)}>{t('nav.github')}<span aria-hidden="true">↗</span></a>}
+        {repoUrl && <a href={repoUrl} onClick={() => setMenuOpen(false)}>{t('nav.github')}<ArrowUpRight aria-hidden="true" size={16} /></a>}
       </nav>
     </header>
   );

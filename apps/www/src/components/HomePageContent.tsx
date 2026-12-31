@@ -1,4 +1,5 @@
-import { MessagesSquare, MonitorDown, Server } from 'lucide-react';
+import { Action } from '@robota-sdk/product-design';
+import { ArrowUpRight, MessagesSquare, MonitorDown, Server } from 'lucide-react';
 import { productPublicConfig } from '@/lib/product-config.generated';
 import { hostedProducts, marketingPath, type MarketingLocale } from '@/lib/marketing';
 import { Assembly } from './Assembly';
@@ -60,7 +61,7 @@ function installerUrl(repoUrl: string | undefined, file: string): string | undef
 }
 
 function Arrow() {
-  return <span aria-hidden="true">↗</span>;
+  return <ArrowUpRight aria-hidden="true" size={17} strokeWidth={1.8} />;
 }
 
 export function HomePageContent({ locale }: { locale: MarketingLocale }) {
@@ -97,7 +98,7 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
               <h1 id="home-title">{t.hosted.title}</h1>
               <div className="home-services">
                 {(['console', 'desk'] as const).map((key) => (
-                  <a key={key} className={`home-service home-${key}`} href={hosted[key].href} hrefLang={hosted[key].language}>
+                  <a key={key} className="home-service" href={hosted[key].href} hrefLang={hosted[key].language}>
                     <h2>{hosted[key].name}</h2>
                     <p>{t.hosted[key].body}</p>
                     <span className="home-service-action">{t.hosted[key].action}<Arrow /></span>
@@ -109,8 +110,8 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
           ) : (
             <>
               <div className="home-intro">
-                <div className="home-eyebrow"><span className="home-status-dot" />{t.beta}<span className="home-eyebrow-divider" />{t.eyebrow}</div>
                 <h1 id="home-title">{t.title}</h1>
+                <p>{t.eyebrow}</p>
               </div>
               <Assembly />
             </>
@@ -118,10 +119,10 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
           <div className="home-detail">
             {hosted ? <h2>{t.eyebrow}</h2> : <p className="home-hero-lead">{t.lead.replaceAll('{name}', identity.displayName)}</p>}
             <div className="home-actions">
-              <a className="home-button home-button-primary" href={sdkGuideUrl}>{t.sdkAction}<Arrow /></a>
-              <a className="home-button home-button-secondary" href={cliGuideUrl}>{t.cliAction}<Arrow /></a>
+              <Action className="site-action" variant={hosted ? 'secondary' : 'primary'} size="lg" href={sdkGuideUrl} label={t.sdkAction} endContent={<Arrow />} />
+              <Action className="site-action" variant="secondary" size="lg" href={cliGuideUrl} label={t.cliAction} endContent={<Arrow />} />
             </div>
-            {!hosted && <p className="home-hero-note">{t.heroNote}</p>}
+            {!hosted && <p className="home-hero-note">{t.beta} · {t.heroNote}</p>}
           </div>
           {choices && <nav className="home-products" aria-labelledby="products-title">
             <h2 id="products-title">{t.products.title}</h2>
@@ -140,28 +141,36 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
         </div>
       </section>
 
-      <section className="home-section home-proof" aria-labelledby="proof-title">
+      <section className="home-section" aria-labelledby="proof-title">
         <div className="home-container">
           <div className="home-section-heading">
-            <p className="home-kicker">01 / {t.proofEyebrow}</p>
             <h2 id="proof-title">{t.proofTitle}</h2>
             <p>{t.proofLead}</p>
           </div>
           <figure className="home-foundation">
-            <div className="home-foundation-base"><span>@robota-sdk/agent-framework</span><strong>{t.sdkLabel}</strong><small>sessions · tools · permissions</small></div>
-            <div className="home-foundation-arrow" aria-hidden="true">↓</div>
-            <div className="home-foundation-cli"><span>@robota-sdk/agent-cli</span><strong>{t.cliLabel}</strong><small>{identity.cliName}</small></div>
+            <div>
+              <strong>{t.sdkLabel}</strong>
+              <code>@robota-sdk/agent-framework</code>
+              <small>sessions · tools · permissions</small>
+            </div>
+            <span aria-hidden="true" />
+            <div>
+              <strong>{t.cliLabel}</strong>
+              <code>@robota-sdk/agent-cli</code>
+              <small>{cli}</small>
+            </div>
             <figcaption>{t.diagramCaption}</figcaption>
           </figure>
           <div className="home-code-grid">
             <div>
+              <h3>{t.sdkLabel}</h3>
               <CodeBlock code={sdkInstall} label={t.installLabel} {...codeLabels} />
               <CodeBlock code={sdkExample} label={t.exampleLabel} {...codeLabels} />
               <p className="home-code-note">{t.exampleNote}</p>
               {repoUrl && <a className="home-text-link" href={`${repoUrl}/blob/main/packages/agent-framework/README.md`}>{t.codeSource} <Arrow /></a>}
             </div>
             <div className="home-cli-aside">
-              <p className="home-aside-label">02 / {t.cliLabel}</p>
+              <h3>{t.cliLabel}</h3>
               <CodeBlock code={cliCode} label={t.cliCodeLabel} {...codeLabels} />
               <p>{t.tasks[1].needs}</p>
               <p>{t.cliPromptIntro}</p>
@@ -173,12 +182,11 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
         </div>
       </section>
 
-      <section className="home-section home-tasks" aria-labelledby="tasks-title">
+      <section className="home-section" aria-labelledby="tasks-title">
         <div className="home-container">
-          <div className="home-section-heading"><p className="home-kicker">02 / {t.tasksEyebrow}</p><h2 id="tasks-title">{t.tasksTitle}</h2></div>
+          <div className="home-section-heading"><h2 id="tasks-title">{t.tasksTitle}</h2></div>
           <div className="home-task-grid">
-            {t.tasks.map((task, index) => <article className="home-task-card" key={task.title}>
-              <span className="home-card-index">0{index + 1}</span>
+            {t.tasks.map((task, index) => <article className="home-task" key={task.title}>
               <h3>{task.title}</h3>
               <p>{task.body}</p>
               <div className="home-prereq"><strong>{t.prereqLabel}</strong><p>{task.needs}</p></div>
@@ -188,32 +196,44 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
         </div>
       </section>
 
-      <section id="features" className="home-section home-capabilities" aria-labelledby="features-title">
-        <div className="home-container">
-          <div className="home-section-heading"><p className="home-kicker">03 / {t.featuresEyebrow}</p><h2 id="features-title">{t.featuresTitle}</h2><p>{t.featuresLead}</p></div>
-          {featureCatalog.map((group) => <div className="home-feature-group" key={group.group}>
-            <div className="home-feature-group-heading"><h3>{t.featureGroups[group.group].title}</h3><p>{t.featureGroups[group.group].body}</p></div>
-            <div className="home-capability-grid">
-              {group.items.map((item) => {
-                const href = 'guide' in item ? guideUrl(item.guide) : repoUrl && `${repoUrl}/blob/main/${item.source}`;
-                return <article className="home-capability" key={item.id}>
-                  <h4>{t.features[item.id].title}</h4>
-                  <p>{t.features[item.id].body}</p>
-                  <ul className="home-tags">{item.tags.map((tag) => <li key={tag}><code>{tag}</code></li>)}</ul>
-                  {href && <a className="home-text-link" href={href}>{'guide' in item ? t.guideLink : t.sourceLink} <Arrow /></a>}
-                </article>;
-              })}
-            </div>
-          </div>)}
+      <section id="features" className="home-section" aria-labelledby="features-title">
+        <div className="home-container home-index">
+          <div className="home-section-heading">
+            <h2 id="features-title">{t.featuresTitle}</h2>
+            <p>{t.featuresLead}</p>
+          </div>
+          <div className="home-directory">
+            {featureCatalog.map(({ group, items }) => (
+              <details key={group}>
+                <summary>
+                  <h3>{t.featureGroups[group].title} <span>{t.featureGroups[group].body}</span></h3>
+                </summary>
+                {items.map((item) => {
+                  const href = 'guide' in item ? guideUrl(item.guide) : repoUrl && `${repoUrl}/blob/main/${item.source}`;
+                  return (
+                    <article className="home-capability" key={item.id}>
+                      <h4>{t.features[item.id].title}</h4>
+                      <p>{t.features[item.id].body}</p>
+                      <ul className="home-tags">{item.tags.map((tag) => <li key={tag}><code>{tag}</code></li>)}</ul>
+                      {href && <a className="home-text-link" href={href}>
+                        {'guide' in item ? t.guideLink : t.sourceLink}
+                        <span className="sr-only"> {t.features[item.id].title}</span>
+                        <Arrow />
+                      </a>}
+                    </article>
+                  );
+                })}
+              </details>
+            ))}
+          </div>
         </div>
       </section>
 
       <section id="cli" className="home-section" aria-labelledby="cli-title">
         <div className="home-container">
-          <div className="home-section-heading"><p className="home-kicker">04 / {t.cliEyebrow}</p><h2 id="cli-title">{t.cliTitle}</h2><p>{t.cliLead}</p></div>
+          <div className="home-section-heading"><h2 id="cli-title">{t.cliTitle}</h2><p>{t.cliLead}</p></div>
           <div className="home-flow-grid">
             {t.cliFlows.map((flow, index) => <article className="home-flow" key={flow.title}>
-              <span className="home-card-index">0{index + 1}</span>
               <h3>{flow.title}</h3>
               <p>{flow.body}</p>
               <div className="home-command-list">
@@ -226,9 +246,9 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
         </div>
       </section>
 
-      <section id="safety" className="home-section home-proof" aria-labelledby="safety-title">
+      <section id="safety" className="home-section" aria-labelledby="safety-title">
         <div className="home-container">
-          <div className="home-section-heading"><p className="home-kicker">05 / {t.safetyEyebrow}</p><h2 id="safety-title">{t.safetyTitle}</h2><p>{t.safetyLead}</p></div>
+          <div className="home-section-heading"><h2 id="safety-title">{t.safetyTitle}</h2><p>{t.safetyLead}</p></div>
           <div className="home-safety-grid">
             <div className="home-table-wrap" tabIndex={0} role="region" aria-label={t.modeTableCaption}>
               <table className="home-table">
@@ -253,7 +273,7 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
 
       <section id="architecture" className="home-section" aria-labelledby="architecture-title">
         <div className="home-container">
-          <div className="home-section-heading"><p className="home-kicker">06 / {t.architectureEyebrow}</p><h2 id="architecture-title">{t.architectureTitle}</h2><p>{t.architectureLead}</p></div>
+          <div className="home-section-heading"><h2 id="architecture-title">{t.architectureTitle}</h2><p>{t.architectureLead}</p></div>
           <ol className="home-layers">
             {architectureLayers.map((layer) => <li key={layer.id}>
               <ul className="home-tags">{layer.packages.map((name) => <li key={name}><code>{name}</code></li>)}</ul>
@@ -261,25 +281,31 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
             </li>)}
           </ol>
           {docsUrl && <a className="home-text-link" href={guideUrl('guide/architecture')}>{t.architectureLink} <Arrow /></a>}
-          <div className="home-feature-group">
-            <div className="home-feature-group-heading"><h3>{t.packagesTitle}</h3><p>{t.packagesLead}</p></div>
-            <div className="home-package-grid">
-              {packageGroups.map((group) => <article className="home-package-group" key={group.id}>
-                <h4>{t.packageGroups[group.id].title}</h4>
-                <p>{t.packageGroups[group.id].body}</p>
-                <ul className="home-package-list">
-                  {group.packages.map((name) => <li key={name}><a href={`https://www.npmjs.com/package/${packageScope}${name}`}>{packageScope}{name}</a></li>)}
-                </ul>
-              </article>)}
+          <div className="home-index">
+            <div className="home-section-heading">
+              <h3>{t.packagesTitle}</h3>
+              <p>{t.packagesLead}</p>
+              {docsUrl && <a className="home-text-link" href={guideUrl('packages')}>{t.packagesLink} <Arrow /></a>}
             </div>
-            {docsUrl && <a className="home-text-link" href={guideUrl('packages')}>{t.packagesLink} <Arrow /></a>}
+            <div className="home-directory">
+              {packageGroups.map(({ id, packages }) => (
+                <details key={id}>
+                  <summary>
+                    <h4>{t.packageGroups[id].title} <span>{t.packageGroups[id].body}</span></h4>
+                  </summary>
+                  <ul className="home-package-list">
+                    {packages.map((name) => <li key={name}><a href={`https://www.npmjs.com/package/${packageScope}${name}`}>{packageScope}{name}</a></li>)}
+                  </ul>
+                </details>
+              ))}
+            </div>
           </div>
         </div>
       </section>
 
-      <section id="install" className="home-section home-proof" aria-labelledby="install-title">
+      <section id="install" className="home-section" aria-labelledby="install-title">
         <div className="home-container">
-          <div className="home-section-heading"><p className="home-kicker">07 / {t.installEyebrow}</p><h2 id="install-title">{t.installTitle}</h2><p>{t.installLead}</p></div>
+          <div className="home-section-heading"><h2 id="install-title">{t.installTitle}</h2><p>{t.installLead}</p></div>
           <div className="home-flow-grid">
             {desktopUrl && <article className="home-flow">
               <h3>{t.installOptions.desktop.title}</h3><p>{t.installOptions.desktop.body}</p>
@@ -307,22 +333,22 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
         </div>
       </section>
 
-      <section className="home-section home-fit" aria-labelledby="fit-title">
-        <div className="home-container home-fit-grid">
-          <div className="home-section-heading"><p className="home-kicker">08 / {t.fitEyebrow}</p><h2 id="fit-title">{t.fitTitle}</h2><p>{t.fitLead}</p><a className="home-text-link" href={marketingPath(locale, 'showcase')}>{t.fitLink} <Arrow /></a></div>
+      <section className="home-section" aria-labelledby="fit-title">
+        <div className="home-container home-index">
+          <div className="home-section-heading"><h2 id="fit-title">{t.fitTitle}</h2><p>{t.fitLead}</p><a className="home-text-link" href={marketingPath(locale, 'showcase')}>{t.fitLink} <Arrow /></a></div>
           <div className="home-fit-list">{t.fitItems.map((item) => <article key={item.title}><h3>{item.title}</h3><p>{item.body}</p></article>)}</div>
         </div>
       </section>
 
       <section className="home-section home-vision" aria-labelledby="vision-title">
-        <div className="home-container"><p className="home-kicker">09 / {t.visionEyebrow}</p><h2 id="vision-title">{t.visionTitle}</h2><p>{t.visionBody}</p><div className="home-vision-footer"><span>{t.roadmapNote}</span><a className="home-text-link" href={marketingPath(locale, 'roadmap')}>{t.roadmapLink} <Arrow /></a></div></div>
+        <div className="home-container"><h2 id="vision-title">{t.visionTitle}</h2><p>{t.visionBody}</p><div className="home-vision-footer"><span>{t.roadmapNote}</span><a className="home-text-link" href={marketingPath(locale, 'roadmap')}>{t.roadmapLink} <Arrow /></a></div></div>
       </section>
 
-      <section className="home-section home-faq" aria-labelledby="faq-title">
-        <div className="home-container home-faq-grid"><div className="home-section-heading"><p className="home-kicker">10 / {t.faqEyebrow}</p><h2 id="faq-title">{t.faqTitle}</h2></div><div className="home-faq-list">{t.faqs.map((item) => <details key={item.question}><summary>{item.question}</summary><p>{item.answer}</p></details>)}</div></div>
+      <section className="home-section" aria-labelledby="faq-title">
+        <div className="home-container home-index"><div className="home-section-heading"><h2 id="faq-title">{t.faqTitle}</h2></div><div className="home-faq-list">{t.faqs.map((item) => <details key={item.question}><summary>{item.question}</summary><p>{item.answer}</p></details>)}</div></div>
       </section>
 
-      <section className="home-final" aria-labelledby="close-title"><div className="home-container"><h2 id="close-title">{t.closeTitle}</h2><p>{t.closeBody}</p><div className="home-actions"><a className="home-button home-button-primary" href={sdkGuideUrl}>{t.sdkGuide}<Arrow /></a><a className="home-button home-button-secondary" href={cliGuideUrl}>{t.tasks[1].action}<Arrow /></a></div></div></section>
+      <section className="home-final" aria-labelledby="close-title"><div className="home-container"><h2 id="close-title">{t.closeTitle}</h2><p>{t.closeBody}</p><div className="home-actions"><Action className="site-action" variant="primary" size="lg" href={sdkGuideUrl} label={t.sdkGuide} endContent={<Arrow />} /><Action className="site-action" variant="secondary" size="lg" href={cliGuideUrl} label={t.tasks[1].action} endContent={<Arrow />} /></div></div></section>
     </div>
   );
 }
