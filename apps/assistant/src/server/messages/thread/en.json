@@ -14,8 +14,12 @@
     "i am looking"
   ],
   "plain": {
-    "daily": "Open today’s fortune on Naver below and enter your birth date there. When your result is visible, tap Explain to have me read it.",
-    "love": "Open today’s fortune on Naver below and enter your birth date there. When the love section is visible, tap Explain to have me read it.",
+    "openReading": "Reply with just your birth date (YYYY-MM-DD) and I can select it on Naver for you. To keep it out of chat, open Naver below and fill in the form yourself.",
+    "checkDate": "I couldn't verify the date. Send it as YYYY-MM-DD or open Naver below and enter it yourself.",
+    "selectDate": "Check the date below. Tap Select to have me enter it on Naver, then choose your gender and view the result there.",
+    "daily": "Tap Explain when today’s fortune is visible.",
+    "love": "Tap Explain when the love reading is visible.",
+    "refreshReading": "If the buttons are missing, refresh this page.",
     "failed": "I could not answer what you said earlier. Please say it once more.",
     "externalUncertain": "I could not confirm what happened at the external service. Check there before trying again.",
     "saved": "I could not finish my answer. What you see below is saved, the rest is not done yet. Tell me again if something is missing.",

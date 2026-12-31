@@ -1,9 +1,193 @@
 import { describe, expect, it } from 'vitest';
 
+import { stage } from '../../__tests__/stage';
 import ko from '../../agent/__fixtures__/requested-site.json';
 import { talk } from './talk';
 
 describe('a person requesting a reading from a specific site', () => {
+  it('continues the requested visit through a date and delegation without sending either anywhere', async () => {
+    const t = talk({ locale: 'en' });
+    await t.say(ko.check);
+    await t.say(ko.date);
+    const items = await t.items();
+    const datePos = items.find(({ text }) => text === ko.date)?.pos;
+    expect(datePos).toBeDefined();
+    const cards = [{ kind: 'reading', focus: 'daily', datePos }];
+    expect(items.at(-1)?.cards).toEqual(cards);
+    t.s.restart();
+    for (const words of [ko.delegate, ko.please, ko.instead]) {
+      await t.say(words);
+      const reply = (await t.items()).at(-1);
+      expect(reply?.cards).toEqual(cards);
+      expect(reply?.text).toContain(ko.gender);
+      expect(reply?.text).toContain(ko.refresh);
+      expect(JSON.stringify(reply)).not.toContain('2000');
+    }
+    expect(t.seen.composed).toEqual([]);
+    expect(t.seen.calls).toEqual([]);
+    expect(t.s.world.reserved).toEqual([]);
+    await t.say('What is 17 + 25?');
+    expect(t.seen.composed.at(-1)?.words).toBe('What is 17 + 25?');
+    expect(JSON.stringify(t.seen.composed)).not.toContain(ko.date);
+    expect(t.s.ports.thread.find(['2000'], 20)).toEqual([]);
+    const found = await t.s.request<{ matches: { pos: number }[] }>('POST /thread/search', {
+      body: { text: '2000' },
+    });
+    expect(found.body.matches.map((one) => one.pos)).toEqual([datePos]);
+  });
+
+  it('uses the latest standalone date in this request and never infers a date for the next one', async () => {
+    const t = talk({ locale: 'ko' });
+    await t.say('Check my daily fortune on Naver');
+    await t.say('2000-02-29');
+    expect((await t.items()).at(-1)?.text).toContain('gender');
+    await t.say(ko.follow);
+    await t.say('1999-12-01');
+    const datePos = (await t.items()).at(-2)?.pos;
+    await t.say('Can you do it for me?');
+    const reply = (await t.items()).at(-1);
+    expect(reply?.cards).toEqual([{ kind: 'reading', focus: 'love', datePos }]);
+    expect(reply?.text).toContain('love');
+    expect(reply?.text).toContain('refresh');
+    expect(t.seen.calls).toEqual([]);
+    await t.say(ko.check);
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'daily' }]);
+    await t.say(ko.also);
+    expect(t.seen.composed.at(-1)?.words).toBe(ko.also);
+    expect(JSON.stringify(t.seen.composed)).not.toMatch(/1999-12-01|2000-02-29/u);
+  });
+
+  it('recovers a recent human request even after a legacy refusal without trusting the assistant', async () => {
+    const t = talk();
+    const { thread } = t.s.ports;
+    thread.add({ who: 'person', cause: 'said', text: ko.named, turn: 'source' });
+    thread.add({ who: 'assistant', cause: 'answer', text: 'I cannot do that.', turn: 'source' });
+    const datePos = thread.add({ who: 'person', cause: 'said', text: ko.date, turn: 'date' });
+    thread.add({
+      who: 'assistant',
+      cause: 'answer',
+      text: 'Try another site for 2000.',
+      turn: 'date',
+    });
+    await t.say(ko.delegate);
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love', datePos }]);
+    expect(t.seen.calls).toEqual([]);
+    expect(thread.find(['2000'], 10)).toEqual([]);
+  });
+
+  it('keeps the date out of the next platform request and recall after restart', async () => {
+    const s = stage();
+    let next = 0;
+    for (const text of [ko.polite, ko.date, ko.delegate]) {
+      const body = { id: `message-${++next}`, at: new Date(s.world.now).toISOString(), text };
+      expect((await s.request('POST /messages', { body })).status).toBe(200);
+      await s.calm();
+    }
+    expect(s.platform.state.requests).toBe(0);
+    s.restart();
+    const { agent } = s.ports;
+    const composed = agent.compose({ words: 'Tell me a joke', searches: 1 });
+    expect(composed.request.history).toBeDefined();
+    expect(JSON.stringify(composed.request)).not.toContain(ko.date);
+    const [answer] = agent.carryOut(
+      [{ id: 'lookup', name: 'recall', arguments: { query: '2000' } }],
+      {
+        refs: agent.refs(composed.refs),
+        run: 'run',
+        turn: 'turn',
+        startedAt: s.world.now,
+        web: false,
+      },
+    );
+    expect(answer?.output).toBeDefined();
+    expect(answer?.isError).toBeFalsy();
+    expect(answer?.output).not.toContain(ko.date);
+  });
+
+  it.each([
+    '02/29/2000',
+    '20000229',
+    '01.02.03',
+    'Feb 29, 2000',
+    '2001-02-29',
+    '2000.03/01',
+    '2000\ub144 13\uc6d4 1\uc77c',
+  ])(
+    'keeps an ambiguous or invalid date in the guided exchange without using an older date (%s)',
+    async (answer) => {
+      const t = talk();
+      await t.say(ko.named);
+      await t.say('1999-01-01');
+      await t.say(answer);
+      const question = (await t.items()).at(-2);
+      t.s.restart();
+      await t.say(ko.delegate);
+      for (const reply of (await t.items()).slice(-3).filter((item) => item.who === 'assistant')) {
+        expect(reply.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
+        expect(reply.text).toContain('YYYY-MM-DD');
+      }
+      expect(t.seen.composed).toEqual([]);
+      expect(t.s.ports.thread.find([answer], 10).map((row) => row.pos)).not.toContain(
+        question?.pos,
+      );
+      await t.say('Unrelated question');
+      expect(JSON.stringify(t.seen.composed)).not.toContain(answer);
+    },
+  );
+
+  it('offers manual entry after a future date and never reuses a superseded one', async () => {
+    const t = talk();
+    await t.say(ko.named);
+    await t.say(ko.date);
+    for (const words of ['2099-01-01', ko.delegate]) {
+      await t.say(words);
+      expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
+    }
+    expect(t.seen.calls).toEqual([]);
+    expect(t.s.ports.thread.find(['2099', '2000'], 10)).toEqual([]);
+  });
+
+  it.each(['removed', 'hidden', 'expired'])(
+    'rechecks the original request before sharing a more recent date (%s)',
+    async (reason) => {
+      const t = talk();
+      await t.say(ko.named);
+      const [source] = await t.items();
+      if (!source?.turn) throw new Error('missing source turn');
+      await t.later(20 * 60_000);
+      await t.say(ko.date);
+      await t.say(ko.delegate);
+      const offer = (await t.items()).at(-1);
+      if (!offer) throw new Error('missing offer');
+      const selected = () => t.s.ports.thread.readingDateAt(offer.pos, offer.id);
+      expect(selected()).toBe('2000-02-29');
+      if (reason === 'removed') await t.s.request(`DELETE /turns/${source.turn}/words`);
+      if (reason === 'hidden') t.s.ports.thread.hush([source.turn]);
+      if (reason === 'expired') await t.later(10 * 60_000);
+      expect(selected()).toBeUndefined();
+    },
+  );
+
+  it.each(['hidden', 'deleted', 'stale', 'other', 'mixed'])(
+    'stops carrying the source and date when the conversation changes (%s)',
+    async (boundary) => {
+      const t = talk();
+      await t.say(ko.named);
+      await t.say(ko.date);
+      const turn = (await t.items()).at(-1)?.turn;
+      if (!turn) throw new Error('missing date turn');
+      if (boundary === 'hidden') t.s.ports.thread.hush([turn]);
+      if (boundary === 'deleted') await t.s.request(`DELETE /turns/${turn}/words`);
+      if (boundary === 'stale') await t.later(30 * 60_000);
+      if (boundary === 'other') await t.say('Change the subject');
+      if (boundary === 'mixed') await t.say(ko.mixed);
+      await t.say(ko.delegate);
+      expect((await t.items()).at(-1)?.cards).toBeUndefined();
+      expect(t.seen.composed.at(-1)?.words).toBe(ko.delegate);
+      expect(JSON.stringify(t.seen.composed)).not.toContain(ko.date);
+    },
+  );
+
   it('answers with the chosen topic before reserving a run, once across delivery and restart', async () => {
     const t = talk();
     t.s.world.dayUsed = true;
@@ -73,6 +257,11 @@ describe('a person requesting a reading from a specific site', () => {
 
   it.each([
     [ko.named, 'love'],
+    [ko.check, 'daily'],
+    [ko.polite, 'daily'],
+    [ko.visit, 'daily'],
+    [ko.visitLove, 'love'],
+    [ko.checkLove, 'love'],
     [ko.quoted, 'love'],
     [ko.corrected, 'daily'],
     [ko.switchSite, 'love'],
@@ -126,6 +315,19 @@ describe('a person requesting a reading from a specific site', () => {
     expect(t.seen.composed.at(-1)?.words).toBe(ko.named + '\n\n' + more);
     expect(t.s.ports.thread.waiting()).toEqual([]);
     expect(t.turn()).toBeUndefined();
+  });
+
+  it('does not restart a reading from the final message of a combined task', async () => {
+    const t = talk();
+    t.s.core.change(() => {
+      for (const text of ['And remind me tomorrow.', ko.named])
+        t.s.ports.thread.add({ who: 'person', cause: 'said', text });
+    });
+    t.s.ports.turns.kick();
+    await t.s.calm();
+    await t.say(ko.delegate);
+    expect(t.seen.composed.at(-1)?.words).toBe(ko.delegate);
+    expect((await t.items()).at(-1)?.cards).toBeUndefined();
   });
 
   it.each([

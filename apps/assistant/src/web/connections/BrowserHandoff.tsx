@@ -8,6 +8,7 @@ import { useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
 import { Button, Dialog, TextField } from '../ui';
 import { checkedAddress } from './browser-destination';
+import type { IReadingChoice } from './ReadingHelp';
 import { RemoteControl } from './RemoteControl';
 
 import './companions.css';
@@ -44,6 +45,7 @@ interface IContinue {
   url: URL;
   draft?: boolean;
   reading?: 'daily' | 'love';
+  choice?: IReadingChoice;
 }
 
 export function ContinueInBrowser(props: IContinue) {
@@ -55,7 +57,7 @@ export function ContinueInBrowser(props: IContinue) {
   ) : null;
 }
 
-function Review({ url, draft, reading }: IContinue) {
+function Review({ url, draft, reading, choice }: IContinue) {
   const t = useWords(words);
   const [reviewing, setReviewing] = useState(false);
   const close = () => setReviewing(false);
@@ -66,6 +68,7 @@ function Review({ url, draft, reading }: IContinue) {
         <RemoteControl
           url={url}
           reading={reading}
+          {...(choice ? { choice } : {})}
           address={<Destination url={url} review />}
           local={local}
         />

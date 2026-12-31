@@ -3,7 +3,6 @@ import { codePoints } from '@robota-sdk/service-kit';
 
 import { LIMITS } from '../../shared/contract';
 import { guidedReading } from '../agent/reading';
-import { HANGUL } from '../agent/sentences';
 import { voiceFor } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { IComposed, IPorts, IWaitingWords } from '../person/ports';
@@ -27,22 +26,25 @@ export function createInput(core: ICore, ports: IPorts, store: TStore) {
     const id = open();
     // Do not consume another queued task or create a model run just to describe a form.
     if (waiting.length !== 1) return;
-    // A clipped prior question could hide a second task or a change of mind.
-    const focus = guidedReading(only.text, () =>
-      ports.thread.history({ entries: 40, chars: 10_000, eachChars: LIMITS.messageChars }),
-    );
-    if (!focus) return;
+    const reading = guidedReading(only, ports.thread, core.now());
+    if (!reading) return;
     const turn = store.byId(id);
     if (!turn) return;
-    const locale = HANGUL.test(only.text) ? 'ko' : 'en';
+    const { focus, locale, dates, datePos } = reading;
     const { speech } = ports.profile.get();
+    const voice = voiceFor({ locale, speech });
     ports.thread.take([only.pos], id);
+    for (const pos of dates) ports.thread.amend(pos, { readingDate: true });
     ports.thread.add({
       who: 'assistant',
       cause: 'answer',
       turn: id,
-      text: voiceFor({ locale, speech })[focus],
-      cards: [{ kind: 'reading', focus }],
+      text: [
+        datePos ? voice.selectDate : dates.length ? voice.checkDate : voice.openReading,
+        voice[focus],
+        voice.refreshReading,
+      ].join(' '),
+      cards: [{ kind: 'reading', focus, ...(datePos ? { datePos } : {}) }],
       deliver: { urgency: 'own' },
     });
     store.end(turn, 'done', core.now());

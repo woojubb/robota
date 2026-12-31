@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 
 import { remoteAddress, viewerUrl } from '../../shared/remote-browser';
+import { readingURL } from '../../shared/requested-site';
 import { remoteBrowser } from '../remote-browser';
 
 const sessionId = '11111111-1111-4111-8111-111111111111';
@@ -23,6 +24,8 @@ function channel() {
     pixels: capture.jpeg,
     height: 1,
     afterCapture: () => {},
+    onReady: () => {},
+    selected: true,
     links: [{ x: 0.5, y: 0.5, href: address.origin + '/news' }] as unknown,
     navigate: () => {
       tree.loaderId = 'page2';
@@ -36,6 +39,7 @@ function channel() {
     send: vi.fn((raw: string) => {
       const { id, method, params } = JSON.parse(raw);
       called.push(method);
+      if (method === 'Runtime.evaluate' && !params.returnByValue) hook.onReady();
       const result =
         method === 'Page.getFrameTree'
           ? { frameTree: { frame: tree } }
@@ -54,12 +58,18 @@ function channel() {
               : method === 'Page.createIsolatedWorld'
                 ? { executionContextId: 42 }
                 : method === 'Runtime.evaluate'
-                  ? {
-                      result: { value: params.expression.includes('scrollBy') ? true : hook.links },
-                    }
-                  : method === 'Page.navigate'
-                    ? hook.navigate()
-                    : {};
+                  ? params.returnByValue
+                    ? {
+                        result: {
+                          value: params.expression.includes('scrollBy') ? true : hook.links,
+                        },
+                      }
+                    : { result: { objectId: 'original' } }
+                  : method === 'Runtime.callFunctionOn'
+                    ? { result: { value: hook.selected } }
+                    : method === 'Page.navigate'
+                      ? hook.navigate()
+                      : {};
       if (method === 'Page.captureScreenshot') hook.afterCapture();
       queueMicrotask(() =>
         target.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ id, result }) })),
@@ -398,3 +408,92 @@ it('distinguishes a viewer resize before dispatch from an uncertain navigation',
   expect(called).not.toContain('Page.navigate');
   expect(await advance(id, view.capture, click, current, active)).toBe('stale');
 });
+
+async function readingTab(page = readingURL()) {
+  const app = mock();
+  app.tree.url = readingURL().href.replace('+', '%20');
+  const id = await app.remote.acquire(page, 'web');
+  await app.remote.view(id, page);
+  const select = (date = '2000-02-29', valid = current, held = active) =>
+    app.remote.fillReadingDate?.(id, date, valid, held);
+  return { ...app, id, select };
+}
+
+it('offers one date selection on a fresh requested tab without interpolating the date into code', async () => {
+  const { select, called, socket } = await readingTab();
+  expect(await select()).toBe(true);
+  expect(await select()).toBe(false);
+  const actions = socket.send.mock.calls
+    .map(([raw]) => JSON.parse(raw))
+    .filter(({ method }) => method === 'Runtime.callFunctionOn');
+  expect(actions).toHaveLength(1);
+  const { params } = actions[0];
+  expect(params.objectId).toBe('original');
+  expect(params.functionDeclaration).not.toContain('2000-02-29');
+  expect(params.arguments).toContainEqual({ value: '2000-02-29' });
+  expect(called).not.toContain('Page.navigate');
+  expect(called).not.toContain('Input.dispatchMouseEvent');
+});
+
+it.each(['other', 'date', 'extra', 'frame', 'loader', 'lease', 'signout', 'snapshot', 'close'])(
+  'withholds the date for a changed or used tab (%s)',
+  async (reason) => {
+    const { remote, id, select, tree, hook, called } = await readingTab(
+      reason === 'other' ? new URL('/elsewhere', readingURL()) : readingURL(),
+    );
+    let loaded = false;
+    if (reason === 'snapshot') await remote.snapshot(id);
+    if (reason === 'close') await remote.close(id);
+    hook.onReady = () => {
+      loaded = true;
+      if (reason === 'extra') tree.url += '&other';
+      if (reason === 'frame') tree.id = 'new';
+      if (reason === 'loader') tree.loaderId = 'other';
+    };
+    expect(
+      await select(
+        reason === 'date' ? '2001-02-29' : undefined,
+        async () => !loaded || reason !== 'signout',
+        () => !loaded || reason !== 'lease',
+      ),
+    ).toBe(false);
+    expect(called).not.toContain('Runtime.callFunctionOn');
+  },
+);
+
+it('never retries an unconfirmed selection or forwards browser diagnostics', async () => {
+  const { select, called, hook } = await readingTab();
+  hook.selected = false;
+  expect(await select()).toBe(false);
+  expect(await select()).toBe(false);
+  expect(called.filter((method) => method === 'Runtime.callFunctionOn')).toHaveLength(1);
+  const failed = await readingTab();
+  failed.browser.connectSession.mockRejectedValueOnce(new Error('private'));
+  expect(await failed.select()).toBe(false);
+  expect(await failed.select()).toBe(false);
+  expect(failed.browser.connectSession).toHaveBeenCalledOnce();
+});
+
+it.each(['initial', 'unexpected'])(
+  'waits only for the initial blank document (%s)',
+  async (reason) => {
+    vi.useFakeTimers();
+    try {
+      const { select, tree, called } = await readingTab();
+      const sequence = [
+        'about:blank',
+        reason === 'initial' ? readingURL().href : 'https://other.example.org/',
+      ];
+      Object.defineProperty(tree, 'url', { get: () => sequence.shift() ?? readingURL().href });
+      const result = select();
+      await vi.runAllTimersAsync();
+      expect(await result).toBe(reason === 'initial');
+      expect(called.filter((m) => m === 'Runtime.callFunctionOn')).toHaveLength(
+        reason === 'initial' ? 1 : 0,
+      );
+      expect(called).not.toContain('Page.navigate');
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
