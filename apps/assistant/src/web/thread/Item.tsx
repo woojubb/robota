@@ -3,6 +3,7 @@ import { oneLine } from '@robota-sdk/service-kit/web';
 import { memo, useState } from 'react';
 
 import type { IBrowserPreview, IEntryInput, IItem, INamedMemory } from '../../shared/contract';
+import { readingDestination } from '../../shared/requested-site';
 import { ActionCard } from '../actions';
 import { McpCard } from '../actions/McpCard';
 import { EntryCard } from '../agenda';
@@ -126,7 +127,9 @@ export const Item = memo(function Item(props: IItemProps) {
   const t = useWords(words);
   if (props.item.who !== 'person') return <Assistant {...props} />;
   const { text } = props.item;
-  const url = props.item.cause === 'said' ? writtenDestination(text) : undefined;
+  const sent = props.item.cause === 'said';
+  const reading = sent ? readingDestination(text) : undefined;
+  const url = reading ?? (sent ? writtenDestination(text) : undefined);
   const frames = props.preview?.frames;
   const fromPreview =
     url &&
@@ -147,7 +150,7 @@ export const Item = memo(function Item(props: IItemProps) {
       {url && !fromPreview ? (
         <div className="mine-with-site">
           <Mine text={text} />
-          <ContinueInBrowser url={url} />
+          <ContinueInBrowser url={url} reading={!!reading} />
         </div>
       ) : (
         <Mine text={text} />

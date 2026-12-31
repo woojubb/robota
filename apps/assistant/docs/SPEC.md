@@ -60,9 +60,11 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   name that is also an everyday word may leave where it stands alone.
 - City observations and forecasts use the search allowance and credit their sources. Providers receive
   public city coordinates. A current reading needs an observation time. If unavailable, report an error
-  without substituting a prediction or web results. A daily fortune is entertainment for the person's local
-  day and requires neither birth details nor a lookup. These tools stay out of morning briefings and
-  requests to named connections.
+  without substituting a prediction or web results. A local reading, including relationship guidance,
+  is entertainment for the person's local day. Never substitute it for a requested site or a passage
+  the person shared. For a supported human-only search, offer the fixed public topic on the person's
+  sent message. Only they can open it and enter personal details. The link proves no visit or result.
+  Daily tools stay out of morning briefings and requests to named connections.
 - The separate temporary viewer is off by default. When enabled, it requires sign-in, acceptance of the displayed use restrictions and an explicit
   query. Its independent daily limits count attempts. No query or results go to an agent, a conversation,
   logs, an export or persistent storage. Closing the dialog clears the results.
