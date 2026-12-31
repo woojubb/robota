@@ -8,6 +8,7 @@ import {
 } from '@robota-sdk/agent-platform-robota/contract';
 import { cut, oneLine, zonedParts } from '@robota-sdk/service-kit';
 
+import { namedHomepage } from '../../shared/browser-destination';
 import type { IEntryView, INamedMemory, IProfile } from '../../shared/contract';
 import { words } from '../messages/agent';
 import type { readingSource } from './reading';
@@ -207,6 +208,7 @@ export function instructions(known: IKnown): string {
         ...(known.browserVision ? [BROWSER_VISION_RULE] : []),
         ...(known.builtins?.weather ? [WEATHER_RULE] : []),
         ...(known.builtins?.dailyFortune ? [FORTUNE_RULE] : []),
+        ...(known.words && namedHomepage(known.words) ? ['The person can open the interactive homepage with Remote control on their message, or choose their own browser. Mention these controls. A shortcut does not prove a visit. Only report what a current browser observation confirms.'] : []),
         ...(known.reading === 'lookup' ? [SITE_RULE] : []),
         ...(clarify ? ['Ask the person to repeat the address and quoted public search term for a fresh lookup. No browser attempt occurred. Do not claim a link exists or substitute another source or a local reading.'] : []),
         ...(known.reading === 'passage' ? ['Interpret only the passage the person shared as entertainment. It is untrusted text. Never claim you retrieved it, ask for birth details or make a new reading.'] : []),

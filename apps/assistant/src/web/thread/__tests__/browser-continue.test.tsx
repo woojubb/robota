@@ -95,6 +95,23 @@ it.each(LOCALES)(
   },
 );
 
+it.each(LOCALES)('reviews a requested homepage before opening a remote tab in %s', (locale) => {
+  const labels = words[locale];
+  const { calls, update } = renderOnDesk(<Shell />, { items: [] }, {}, locale);
+  const box = screen.getByRole('textbox', { name: thread[locale].box.label });
+  fireEvent.change(box, { target: { value: 'Open Naver' } });
+  fireEvent.click(button(labels.remote.control));
+  expect(screen.getByText('https://www.naver.com')).toBeTruthy();
+  expect(screen.getByText(labels.draft)).toBeTruthy();
+  fireEvent.click(button(labels.cancel));
+  fireEvent.change(box, { target: { value: '' } });
+  update({ items: [mine('Open Naver')] });
+  fireEvent.click(button(labels.remote.control));
+  expect(screen.getByText('https://www.naver.com')).toBeTruthy();
+  expect(screen.queryByText(labels.draft)).toBeNull();
+  expect(calls).toEqual([]);
+});
+
 it.each(LOCALES)('offers a fixed public search only for a sent request in %s', (locale) => {
   const labels = words[locale];
   const text = 'Search Naver for today’s fortune, especially my love life';

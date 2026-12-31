@@ -12,6 +12,22 @@ const ask = (words: string, preceding: string[] = [], searches = 2) => {
 };
 
 describe('the requested reading source', () => {
+  it.each([ko.home, ko.homeShort, 'Open Naver', 'Show me the Naver homepage'])(
+    'makes the live tab discoverable without granting it to a model for %s',
+    (words) => {
+      const { request } = ask(words, [], 0);
+      expect(request.input).toBe(words);
+      expect(request.instructions).toContain('Remote control');
+      expect(request.instructions).toContain('interactive homepage');
+      expect(request.web).toBeUndefined();
+    },
+  );
+  it.each([ko.negated, ko.other, 'Do not open Naver', 'Open naver.com.example.net'])(
+    'does not offer the homepage for %s',
+    (words) => {
+      expect(ask(words, [], 0).request.instructions).not.toContain('interactive homepage');
+    },
+  );
   it.each([
     ko.named,
     ko.quoted,
@@ -28,6 +44,7 @@ describe('the requested reading source', () => {
     expect(searches).toBe(0);
     expect(request.input).toBe(input);
     expect(request.instructions).toContain('person opens the search');
+    expect(request.instructions).toContain('Remote control');
     expect(request.instructions).not.toContain('daily_fortune');
     expect(request.instructions).not.toContain('searches for today are used up');
   });

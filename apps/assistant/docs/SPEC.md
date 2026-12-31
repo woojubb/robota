@@ -46,11 +46,15 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   usage. Never replay other frames. Report only visible changes. Other turns keep text and link
   marks as model input. Leave images out of Desk conversation records and exports. Platform steps
   follow run retention.
-- A person can start a fresh remote browser for the exact reviewed host. Only the initiating session
-  receives a short-lived interactive viewer. A task the person starts can use successive screenshots
-  to follow visible links on that origin and scroll, with a fresh observation after each move. The
-  person can take over at any time. Return control for credentials and form actions. Wait for an
-  issued browser action to settle before handing back control, and require explicit resumption.
+- A person can start a fresh remote browser for a reviewed destination. An explicit request for
+  a supported homepage can suggest its public address for review, never start the tab. The session
+  can also reach the exact resource hosts disclosed for that destination and accepted at launch.
+  This permits scripts as well as styles and images. An omitted list keeps the single-host policy.
+  Only the initiating session receives a short-lived interactive viewer. A task the person starts
+  can use successive screenshots to follow links and scroll only on the reviewed page origin,
+  with a fresh observation after each move. The person can take over at any time. Return control for
+  credentials and form actions. Wait for an issued browser action to settle before handing back
+  control, and require explicit resumption.
   Single-screen advice still requires review and a separate confirmation for the marked point.
   Never grant the model the live session, browser storage or raw input. Reject stale, foreign or
   repeated actions and retire the tab on uncertain navigation. A changed view on the same document
