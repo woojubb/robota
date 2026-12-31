@@ -4,7 +4,7 @@ import { checkedAddress } from './browser-destination';
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 export const REMOTE_MS = 150_000;
 export type TRemoteRequest =
-  | { action: 'start'; url: string; control: string }
+  | { action: 'start'; url: string; control: string; resources?: readonly string[] }
   | { action: 'snapshot'; control: string }
   | { action: 'assist'; control: string; frame: string; instruction: string }
   | { action: 'click'; control: string; frame: string }
@@ -33,6 +33,21 @@ export function remoteAddress(raw: unknown): URL | undefined {
   if (/(?:^|[./])(?:check[-_]?out|pay(?:ments?)?)(?:[./]|$)/iu.test(url.hostname + url.pathname))
     return;
   return url;
+}
+
+/** These are network hosts, not a restriction to CSS. Only the reviewed page can opt in. */
+export function remoteResourceHosts(url: URL): readonly string[] {
+  if (url.href === 'https://www.naver.com/')
+    return ['ssl.pstatic.net', 'pm.pstatic.net', 's.pstatic.net'];
+  if (
+    url.origin === 'https://search.naver.com' &&
+    url.pathname === '/search.naver' &&
+    url.searchParams.size === 1 &&
+    url.searchParams.get('query')?.trim() &&
+    remoteAddress(url.href)
+  )
+    return ['ssl.pstatic.net', 'search.pstatic.net'];
+  return [];
 }
 
 /** Both the outer viewer and the nested transport must name the dedicated viewer origin.
