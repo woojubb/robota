@@ -158,7 +158,7 @@ function capabilityLabel(id: string): HTMLElement {
       }),
       svg('circle', { cx: 5, cy: 12, r: 4, fill: 'currentColor' }),
       svg('circle', { cx: 26, cy: 5, r: 4, fill: 'currentColor' }),
-      svg('circle', { cx: 26, cy: 19, r: 4, fill: 'var(--highlight)' }),
+      svg('circle', { cx: 26, cy: 19, r: 4, fill: 'var(--pd-highlight)' }),
       svg('circle', { cx: 47, cy: 12, r: 4, fill: 'currentColor' }),
     ),
     id,
