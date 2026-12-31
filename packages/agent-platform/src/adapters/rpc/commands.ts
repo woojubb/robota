@@ -12,7 +12,7 @@ import type {
   IRunRecovery,
   IWebhooks,
 } from '../../application/services.js';
-import { backupBody, partialLimits } from '../../contracts/schemas.js';
+import { backupBody, partialLimits, remoteBrowserNetwork } from '../../contracts/schemas.js';
 
 /**
  * The command protocol between the hosts of a split deployment. A data host runs the rules next to the
@@ -84,6 +84,10 @@ export const COMMANDS = {
   'directory.listProjects': op('directory', 'listProjects', { ownerId: id.optional() }),
   'directory.getProject': op('directory', 'getProject', { id }),
   'directory.setLimits': op('directory', 'setLimits', { id, limits: partialLimits }),
+  'directory.setRemoteBrowserNetwork': op('directory', 'setRemoteBrowserNetwork', {
+    id,
+    network: remoteBrowserNetwork,
+  }),
   'directory.setStatus': op('directory', 'setStatus', {
     id,
     status: z.enum(['active', 'suspended']),

@@ -238,11 +238,16 @@ export interface IRunPage<TResult = unknown> {
   next?: string;
 }
 
+export const REMOTE_BROWSER_NETWORKS = ['application', 'origin', 'web'] as const;
+export type TRemoteBrowserNetwork = (typeof REMOTE_BROWSER_NETWORKS)[number];
+
 export interface IProjectView {
   id: string;
   name: string;
   status: TProjectStatus;
   limits: ILimits;
+  /** Applies to new private tabs opened by participating apps. Absent means application default. */
+  remoteBrowserNetwork?: TRemoteBrowserNetwork;
   /** Read-only host allocation. The stored limits remain the defaults an operator can edit. */
   readonly effectiveLimits?: ILimits;
   createdAt: string;

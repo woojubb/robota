@@ -11,6 +11,7 @@ import {
   startHarness,
   type IHarness,
 } from './helpers.js';
+import { sqliteStorage } from './storages.js';
 import {
   CONFIRMED_ADD,
   TEXT_ECHO,
@@ -72,6 +73,47 @@ describe('gateway over the public contract', () => {
     await h.client.resumeProject(project.id);
     await h.client.revokeKey(project.id, key.id);
     expect(await code(runner.projectCapabilities())).toBe('unauthenticated');
+  });
+
+  it('reports the network for the active key alone, including projects without a setting', async () => {
+    const { project, runner, key } = await projectWithKey();
+    const other = await projectWithKey();
+    expect(project).not.toHaveProperty('remoteBrowserNetwork');
+    expect(await runner.remoteBrowserNetwork()).toEqual({ network: 'application' });
+    expect(await code(anonymous().remoteBrowserNetwork())).toBe('unauthenticated');
+    expect(await code(h.client.remoteBrowserNetwork())).toBe('forbidden');
+    expect(await code(runner.setRemoteBrowserNetwork(project.id, 'web'))).toBe('forbidden');
+    await h.client.setRemoteBrowserNetwork(project.id, 'origin');
+    expect(await runner.remoteBrowserNetwork()).toEqual({ network: 'origin' });
+    const response = await fetch(`${h.baseUrl}/v1/project/remote-browser?projectId=${project.id}`, {
+      headers: { authorization: `Bearer ${other.key.secret}` },
+    });
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ network: 'application' });
+    await h.client.suspendProject(project.id);
+    await expect(runner.remoteBrowserNetwork()).rejects.toMatchObject({
+      code: 'project_suspended',
+      status: 403,
+    });
+    await h.client.resumeProject(project.id);
+    expect(await runner.remoteBrowserNetwork()).toEqual({ network: 'origin' });
+    await h.client.revokeKey(project.id, key.id);
+    expect(await code(runner.remoteBrowserNetwork())).toBe('unauthenticated');
+  });
+
+  it('rejects missing, unknown and extra network settings without changing the project', async () => {
+    const { project, runner } = await projectWithKey();
+    await h.client.setRemoteBrowserNetwork(project.id, 'origin');
+    for (const body of [{}, { network: '*' }, { network: null }, { network: 'web', hosts: [] }]) {
+      const response = await fetch(`${h.baseUrl}/v1/projects/${project.id}/remote-browser`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${OPERATOR}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: 'invalid_request' } });
+    }
+    expect(await runner.remoteBrowserNetwork()).toEqual({ network: 'origin' });
   });
 
   it('runs a capability and records usage in units', async () => {
@@ -464,6 +506,27 @@ describe('accounts, sign-in and ownership', () => {
     );
     expect((await b.client.account()).email).toBe('ada@example.com');
     await h.close();
+  });
+
+  it('lets the owner choose a network for their project and hides other projects', async () => {
+    const h = await startHarness({ storage: sqliteStorage() });
+    try {
+      const owner = browser(h).client;
+      await owner.signUp('owner@example.com', PASSWORD);
+      const mine = await owner.createProject('mine');
+      const other = await h.client.createProject('other');
+      expect(await code(owner.remoteBrowserNetwork())).toBe('forbidden');
+      expect(await code(owner.setRemoteBrowserNetwork(other.id, 'web'))).toBe('not_found');
+      expect(await h.client.getProject(other.id)).toEqual(other);
+      for (const network of ['web', 'origin', 'application'] as const) {
+        const updated = await owner.setRemoteBrowserNetwork(mine.id, network);
+        expect(updated).toEqual({ ...mine, remoteBrowserNetwork: network });
+        expect(await owner.getProject(mine.id)).toEqual(updated);
+        expect(await owner.listProjects()).toEqual([updated]);
+      }
+    } finally {
+      await h.close();
+    }
   });
 
   it('keeps a member to their own projects, under member limits and the project cap', async () => {

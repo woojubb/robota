@@ -65,6 +65,7 @@ import {
   parseNameAccount,
   parseBackup,
   parseLimits,
+  parseRemoteBrowserNetwork,
   parseAnswerRun,
   parsePutConnection,
   parsePutWebhook,
@@ -206,6 +207,12 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     if (ctx.principal.kind !== 'project')
       throw new DomainError('forbidden', 'This route is for project keys');
     return ctx.principal.project;
+  };
+  const activeProject = (ctx: IContext) => {
+    const found = project(ctx);
+    if (found.status === 'suspended')
+      throw new DomainError('project_suspended', 'This project is suspended');
+    return found;
   };
   const month = (ctx: IContext) => {
     const params = ctx.url.searchParams;
@@ -541,6 +548,11 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
     projectGet: async (ctx) =>
       json(200, projectView(await deps.directory.getProject(id(ctx, 'projectId')))),
+    projectSetRemoteBrowserNetwork: async (ctx) => {
+      const network = parseRemoteBrowserNetwork(await body(ctx));
+      const saved = await deps.directory.setRemoteBrowserNetwork(id(ctx, 'projectId'), network);
+      return json(200, projectView(saved));
+    },
     projectSetLimits: async (ctx) =>
       json(
         200,
@@ -836,12 +848,10 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   };
 
   const runs: Record<keyof typeof RUN_ROUTES, THandler> = {
-    projectCapabilities: async (ctx) => {
-      const found = project(ctx);
-      if (found.status === 'suspended')
-        throw new DomainError('project_suspended', 'This project is suspended');
-      return json(200, catalogue(await deps.runs.capabilityContext(found)));
-    },
+    projectCapabilities: async (ctx) =>
+      json(200, catalogue(await deps.runs.capabilityContext(activeProject(ctx)))),
+    remoteBrowserNetwork: (ctx) =>
+      json(200, { network: activeProject(ctx).remoteBrowserNetwork ?? 'application' }),
     usage: async (ctx) => json(200, await usageOf(project(ctx))),
     quote: async (ctx) => json(200, await deps.intake.quote(project(ctx).id, month(ctx))),
     resourceUsage: (ctx) => resourcesOf(ctx, project(ctx).id),

@@ -164,14 +164,16 @@ describe('directory backup', () => {
         );
     };
     const source = split();
-    await source('POST', '/v1/projects', { name: 'moved' });
+    const project = await (await source('POST', '/v1/projects', { name: 'moved' })).json();
+    const saved = await source('PUT', `/v1/projects/${project.id}/remote-browser`, { network: 'web' });
+    expect(saved.status).toBe(200);
     const backup = (await (await source('GET', '/v1/backup')).json()) as IBackupView;
     expect(backup.counts.projects).toBe(1);
 
     const target = split();
     expect((await target('POST', '/v1/backup/restore', backup)).status).toBe(200);
     const listed = await (await target('GET', '/v1/projects')).json();
-    expect(listed.projects.map((project: { name: string }) => project.name)).toEqual(['moved']);
+    expect(listed.projects).toEqual([{ ...project, remoteBrowserNetwork: 'web' }]);
   });
 
   it('refuses to export a directory that a restore could not take', async () => {

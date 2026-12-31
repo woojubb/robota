@@ -1,5 +1,9 @@
 import { DEFAULT_LIMITS, MEMBER_LIMITS, MEMBER_PROJECTS } from '../contracts/defaults.js';
-import { CONNECTION_NAME_PATTERN, type ILimits } from '../contracts/index.js';
+import {
+  CONNECTION_NAME_PATTERN,
+  type ILimits,
+  type TRemoteBrowserNetwork,
+} from '../contracts/index.js';
 import {
   connectionBinding,
   nextConnectionUpdate,
@@ -121,9 +125,20 @@ export class Directory implements IDirectory {
     });
   }
 
+  setRemoteBrowserNetwork(id: string, network: TRemoteBrowserNetwork): Promise<IProject> {
+    return this.updateProject(id, { remoteBrowserNetwork: network });
+  }
+
   setStatus(id: string, status: IProject['status']): Promise<IProject> {
+    return this.updateProject(id, { status });
+  }
+
+  private updateProject(
+    id: string,
+    changes: Partial<Pick<IProject, 'status' | 'remoteBrowserNetwork'>>,
+  ): Promise<IProject> {
     return this.storage.transaction(async (tx) => {
-      const next = { ...requireProject(await tx.getProject(id)), status };
+      const next = { ...requireProject(await tx.getProject(id)), ...changes };
       await tx.putProject(next);
       return this.present(next);
     });
