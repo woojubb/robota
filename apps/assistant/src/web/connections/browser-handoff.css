@@ -12,20 +12,18 @@
 .visit-site > .pd-action span {
   font-size: 1.125rem;
 }
-.visit-site:has(> small) {
-  justify-content: flex-end;
+.visit-site.reading-site {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  text-align: start;
 }
-.visit-site > a.pd-action {
-  color: var(--pd-on-accent);
-  background: var(--pd-accent);
+.visit-site.reading-site > a.pd-action {
+  background: transparent;
+  color: var(--pd-link);
   border-color: transparent;
-}
-.visit-site > small {
-  flex-basis: 100%;
-  color: var(--ink-soft);
-  font-size: var(--text-note);
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
 }
 .turn .visit-site > .pd-action,
 .visit-site .dialog .pd-action {

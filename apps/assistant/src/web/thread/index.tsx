@@ -50,6 +50,16 @@ function Days({ onActed }: { onActed: () => void }) {
   const locale = useLocale();
   const { items, unsent, profile, turn, editEntry, browser, person } = useDesk();
   const answering = turn && turn.state !== 'failed' ? turn.id : undefined;
+  // Older replies have no action card. Keep their original launch point, but only one per turn.
+  const guided = useMemo(
+    () =>
+      new Set(
+        items.flatMap(({ turn, cards }) =>
+          turn && cards?.some((card) => card.kind === 'reading') ? [turn] : [],
+        ),
+      ),
+    [items],
+  );
   const days = useMemo(() => daysOf(items, unsent, profile.zone), [items, unsent, profile.zone]);
   return days.map(({ date, lines }) => (
     <section key={date} aria-label={longDate(date, locale)}>
@@ -63,6 +73,7 @@ function Days({ onActed }: { onActed: () => void }) {
             {line.item ? (
               <Item
                 item={line.item}
+                guided={!!line.item.turn && guided.has(line.item.turn)}
                 preview={
                   line.item.cause === 'answer' || line.item.cause === 'said'
                     ? browser?.find((p) => p.person === person && p.turn === line.item?.turn)

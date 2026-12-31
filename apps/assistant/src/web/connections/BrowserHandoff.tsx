@@ -43,7 +43,7 @@ function Visit({ url, label }: { url: URL; label: string }) {
 interface IContinue {
   url: URL;
   draft?: boolean;
-  reading?: boolean;
+  reading?: 'daily' | 'love';
 }
 
 export function ContinueInBrowser(props: IContinue) {
@@ -51,7 +51,7 @@ export function ContinueInBrowser(props: IContinue) {
   const { person } = useDesk();
   const visible = useVisible();
   return visible && screen === 'talk' ? (
-    <Review key={JSON.stringify([person, props.url.href])} {...props} />
+    <Review key={JSON.stringify([person, props.url.href, props.reading])} {...props} />
   ) : null;
 }
 
@@ -59,16 +59,26 @@ function Review({ url, draft, reading }: IContinue) {
   const t = useWords(words);
   const [reviewing, setReviewing] = useState(false);
   const close = () => setReviewing(false);
+  if (reading) {
+    const local = <Visit url={url} label={t.reading} />;
+    return (
+      <div className="visit-site reading-site">
+        <RemoteControl
+          url={url}
+          reading={reading}
+          address={<Destination url={url} review />}
+          local={local}
+        />
+        {local}
+      </div>
+    );
+  }
   return (
     <div className="visit-site">
-      {reading ? (
-        <Visit url={url} label={t.reading} />
-      ) : (
-        <Button aria-haspopup="dialog" onClick={() => setReviewing(true)}>
-          {t.continue}
-          <span aria-hidden="true">↗</span>
-        </Button>
-      )}
+      <Button aria-haspopup="dialog" onClick={() => setReviewing(true)}>
+        {t.continue}
+        <span aria-hidden="true">↗</span>
+      </Button>
       <RemoteControl
         url={url}
         address={
@@ -79,7 +89,6 @@ function Review({ url, draft, reading }: IContinue) {
         }
         local={<Visit url={url} label={t.visit} />}
       />
-      {reading ? <small>{t.readingNote}</small> : null}
       {reviewing ? (
         <Dialog title={t.review} onClose={close}>
           <div className="visit-review">

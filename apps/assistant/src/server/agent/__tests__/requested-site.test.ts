@@ -43,8 +43,8 @@ describe('the requested reading source', () => {
     expect(request.web).toBeUndefined();
     expect(searches).toBe(0);
     expect(request.input).toBe(input);
-    expect(request.instructions).toContain('person opens the search');
-    expect(request.instructions).toContain('Remote control');
+    expect(request.instructions).toContain('only a visible result');
+    expect(request.instructions).not.toContain('Start remote browser');
     expect(request.instructions).not.toContain('daily_fortune');
     expect(request.instructions).not.toContain('searches for today are used up');
   });
@@ -53,8 +53,8 @@ describe('the requested reading source', () => {
       expect(ask(words, [ko.named]).request.builtins).toBeUndefined();
       expect(ask(words, [ko.named, 'New topic']).request.web).toBeDefined();
     }
-    expect(ask(ko.repeat, [ko.named, ko.repeat], 0).request.instructions).toContain(
-      'person opens the search',
+    expect(ask(ko.repeat, [ko.named, ko.repeat, ko.renew, ko.direct], 0).request.instructions).toContain(
+      'only a visible result',
     );
     const history = [{ role: 'assistant' as const, text: ko.named, at: 0 }];
     expect(
@@ -83,7 +83,7 @@ describe('the requested reading source', () => {
       expect(request.builtins).toBeUndefined();
       expect(request.web).toBeUndefined();
       expect(request.instructions).toContain('passage the person shared');
-      expect(request.instructions).not.toContain('person opens the search');
+      expect(request.instructions).not.toContain('only a visible result');
     },
   );
   it.each([
@@ -97,7 +97,7 @@ describe('the requested reading source', () => {
       expect(request.web).toBeUndefined();
       expect(searches).toBe(0);
       expect(request.instructions).toContain(instruction);
-      expect(request.instructions).not.toContain('person opens the search');
+      expect(request.instructions).not.toContain('only a visible result');
       expect(request.instructions).not.toContain('searches for today are used up');
     }
   });

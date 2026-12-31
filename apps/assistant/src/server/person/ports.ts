@@ -37,7 +37,7 @@ export type TCardRef =
   | { kind: 'entry'; id: string; occurrence?: string }
   | { kind: 'action'; id: string }
   | { kind: 'mcp'; id: string }
-  | { kind: 'push' };
+  | Extract<TCard, { kind: 'push' | 'reading' }>;
 
 /** `set`: the person set the time, it rings at any hour. `own`: it waits for the end of quiet hours. */
 export type TUrgency = 'set' | 'own';

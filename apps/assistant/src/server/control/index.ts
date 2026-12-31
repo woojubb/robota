@@ -2,6 +2,7 @@
 import { numberOf, textOf, within } from '@robota-sdk/service-kit';
 
 import { REMOTE_MS, UUID, remoteAddress, type TRemoteAnswer } from '../../shared/remote-browser';
+import { readingURL } from '../../shared/requested-site';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
 import type { IHost } from '../person/ports';
@@ -176,6 +177,7 @@ export function createControl(core: ICore, host: IHost) {
       screen = createScreen(core, host, browser, {
         ...key,
         provider: id,
+        reading: url.href === readingURL().href,
         held: () => current() && owns(key)?.['provider'] === id,
         revoke: stopSoon,
       });

@@ -2,6 +2,9 @@
 import { codePoints } from '@robota-sdk/service-kit';
 
 import { LIMITS } from '../../shared/contract';
+import { guidedReading } from '../agent/reading';
+import { HANGUL } from '../agent/sentences';
+import { voiceFor } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { IComposed, IPorts, IWaitingWords } from '../person/ports';
 import type { ITurn, TStore } from './store';
@@ -17,8 +20,32 @@ export type TInput = ReturnType<typeof createInput>;
 export function createInput(core: ICore, ports: IPorts, store: TStore) {
   /** Opens a turn when words wait and none is open. Inside a change. */
   function begin(): void {
-    if (store.open('asked') || ports.thread.waiting().length === 0) return;
-    open();
+    if (store.open('asked')) return;
+    const waiting = ports.thread.waiting();
+    const [only] = waiting;
+    if (!only) return;
+    const id = open();
+    // Do not consume another queued task or create a model run just to describe a form.
+    if (waiting.length !== 1) return;
+    // A clipped prior question could hide a second task or a change of mind.
+    const focus = guidedReading(only.text, () =>
+      ports.thread.history({ entries: 40, chars: 10_000, eachChars: LIMITS.messageChars }),
+    );
+    if (!focus) return;
+    const turn = store.byId(id);
+    if (!turn) return;
+    const locale = HANGUL.test(only.text) ? 'ko' : 'en';
+    const { speech } = ports.profile.get();
+    ports.thread.take([only.pos], id);
+    ports.thread.add({
+      who: 'assistant',
+      cause: 'answer',
+      turn: id,
+      text: voiceFor({ locale, speech })[focus],
+      cards: [{ kind: 'reading', focus }],
+      deliver: { urgency: 'own' },
+    });
+    store.end(turn, 'done', core.now());
   }
 
   function open(): string {

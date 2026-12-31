@@ -42,7 +42,7 @@ export const extraOf = (row: TRow): IExtra => JSON.parse(textOf(row, 'extra')) a
 export function mentions(extra: IExtra): { kind: 'entry' | 'action' | 'mcp' | 'memory'; ref: string }[] {
   return [
     ...(extra.cards ?? []).flatMap((card) =>
-      card.kind === 'push' ? [] : [{ kind: card.kind, ref: card.id }],
+      card.kind === 'push' || card.kind === 'reading' ? [] : [{ kind: card.kind, ref: card.id }],
     ),
     ...[...(extra.used ?? []), ...(extra.noted ?? [])].map((ref) => ({
       kind: 'memory' as const,
@@ -52,7 +52,7 @@ export function mentions(extra: IExtra): { kind: 'entry' | 'action' | 'mcp' | 'm
 }
 
 function cardOf(ref: TCardRef, ports: IPorts): TCard | undefined {
-  if (ref.kind === 'push') return ref;
+  if (ref.kind === 'push' || ref.kind === 'reading') return ref;
   if (ref.kind === 'entry') return ports.agenda.card(ref.id, ref.occurrence);
   if (ref.kind === 'mcp') {
     const approval = ports.mcpApprovals.view(ref.id);

@@ -15,6 +15,7 @@ import type { IRemoteBrowser } from '../remote-browser';
 import { askScreen } from '../screen-model';
 
 import { automatic, ASKS_PER_DAY } from './automatic';
+import { interpretScreen } from './interpret';
 
 const MANUAL_ASKS_PER_SESSION = 3;
 const INSTRUCTION_CHARS = 500;
@@ -30,6 +31,20 @@ export function screenAction(body: Record<string, unknown>, control: string): TA
   const size = Object.keys(body).length;
   const action = body['action'];
   if (action === 'snapshot' && size === 2) return { action, control };
+  if (action === 'interpret') {
+    const ticket = body['ticket'];
+    const focus = body['focus'];
+    const locale = body['locale'];
+    if (
+      size !== 5 ||
+      typeof ticket !== 'string' ||
+      !UUID.test(ticket) ||
+      (focus !== 'love' && focus !== 'daily') ||
+      (locale !== 'ko' && locale !== 'en')
+    )
+      return refuse('invalid');
+    return { action, control, focus, locale, ticket };
+  }
   if (action === 'auto' || action === 'pause' || action === 'step') {
     const run = body['run'];
     if (typeof run !== 'string' || !UUID.test(run)) return refuse('invalid');
@@ -54,6 +69,7 @@ function taskText(raw: unknown): string {
 }
 
 interface ILease {
+  reading: boolean;
   provider: string;
   session: string;
   control: string;
@@ -64,6 +80,7 @@ interface ILease {
 export function createScreen(core: ICore, host: IHost, browser: IRemoteBrowser, lease: ILease) {
   let frame: IFrame | undefined;
   let running: symbol | undefined;
+  const readings = new Set<string>();
   let asks = 0;
   let ended = false;
 
@@ -79,9 +96,22 @@ export function createScreen(core: ICore, host: IHost, browser: IRemoteBrowser, 
     },
   });
 
+  function takeQuestion(): boolean {
+    if (!core.takeToday('remoteScreenRequests', ASKS_PER_DAY)) return false;
+    asks++;
+    return true;
+  }
+
   async function act(request: TAction, session: string): Promise<TRemoteAnswer> {
     if (ended || session !== lease.session || request.control !== lease.control || !lease.held())
       return { status: 'closed' };
+    if (request.action === 'interpret') {
+      if (!lease.reading) return { status: 'closed' };
+      // Retain even unsuccessful attempts until the tab closes. A replay could see a new page.
+      if (readings.has(request.ticket)) return { status: 'stale' };
+      if (readings.size >= 128) return { status: 'limit' };
+      readings.add(request.ticket);
+    }
     if ('run' in request) {
       if (request.action === 'pause') return auto.act(request);
       if (running) return { status: 'busy' };
@@ -91,7 +121,7 @@ export function createScreen(core: ICore, host: IHost, browser: IRemoteBrowser, 
     if (running || auto.busy()) return { status: 'busy' };
     const before = frame;
     if (
-      request.action !== 'snapshot' &&
+      'frame' in request &&
       (!before || before.id !== request.frame || (request.action === 'click') !== !!before.point)
     )
       return { status: 'stale' };
@@ -114,10 +144,23 @@ export function createScreen(core: ICore, host: IHost, browser: IRemoteBrowser, 
     }
     try {
       if (!(await current()) || !active()) return { status: 'closed' };
-      if (request.action === 'snapshot') {
+      // Avoid taking a private frame for a question we cannot answer. Reserve the day
+      // only once a valid frame is ready, since capture can fail or outlive the login.
+      if (
+        (request.action === 'assist' || request.action === 'interpret') &&
+        (asks >= MANUAL_ASKS_PER_SESSION || core.today('remoteScreenRequests') >= ASKS_PER_DAY)
+      )
+        return { status: 'limit' };
+      if (request.action === 'snapshot' || request.action === 'interpret') {
         const capture = await browser.snapshot(lease.provider);
         if (!validBrowserCapture(capture)) return { status: 'unavailable' };
         if (!(await current()) || !active()) return { status: 'closed' };
+        if (request.action === 'interpret') {
+          if (!takeQuestion()) return { status: 'limit' };
+          const answer = await interpretScreen(core, host, capture, request, current);
+          if (!(await current()) || !active()) return { status: 'closed' };
+          return answer;
+        }
         const id = crypto.randomUUID();
         frame = { id, capture };
         return { status: 'captured', frame: id, capture: { ...capture } };
@@ -136,9 +179,7 @@ export function createScreen(core: ICore, host: IHost, browser: IRemoteBrowser, 
         return { status: clicked ? 'clicked' : 'stale' };
       }
 
-      if (asks >= MANUAL_ASKS_PER_SESSION || !core.takeToday('remoteScreenRequests', ASKS_PER_DAY))
-        return { status: 'limit' };
-      asks++;
+      if (!takeQuestion()) return { status: 'limit' };
       const advice = await askScreen(core, host, before.capture, request.instruction, current);
       if (!(await current()) || !active()) return { status: 'closed' };
       if (advice.status !== 'advised') return { status: advice.status };

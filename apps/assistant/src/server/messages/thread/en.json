@@ -14,6 +14,8 @@
     "i am looking"
   ],
   "plain": {
+    "daily": "Open today’s fortune on Naver below and enter your birth date there. When your result is visible, tap Explain to have me read it.",
+    "love": "Open today’s fortune on Naver below and enter your birth date there. When the love section is visible, tap Explain to have me read it.",
     "failed": "I could not answer what you said earlier. Please say it once more.",
     "externalUncertain": "I could not confirm what happened at the external service. Check there before trying again.",
     "saved": "I could not finish my answer. What you see below is saved, the rest is not done yet. Tell me again if something is missing.",

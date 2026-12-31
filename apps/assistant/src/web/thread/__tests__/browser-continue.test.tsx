@@ -129,13 +129,39 @@ it.each(LOCALES)('offers a fixed public search only for a sent request in %s', (
   expect(link.target).toBe('_blank');
   expect(link.rel).toBe('noopener noreferrer');
   expect(link.getAttribute('referrerpolicy')).toBe('no-referrer');
-  expect(screen.getByText(labels.readingNote)).toBeTruthy();
+  expect(button(labels.remote.readingStart)).toBeTruthy();
   expect(screen.queryByRole('button', { name: labels.continue })).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.click(button(labels.remote.control));
-  expect(screen.getByText(link.href)).toBeTruthy();
-  expect(button(labels.remote.start)).toBeTruthy();
   expect(calls).toEqual([]);
+});
+
+it.each(LOCALES)('opens the fixed reading from the reply exactly once in %s', async (locale) => {
+  const labels = words[locale];
+  const request = mine('Search Naver for my daily fortune and love life. Born 1980-03-04.');
+  const reply = item(2, { turn: 't', cards: [{ kind: 'reading', focus: 'love' }] });
+  const { calls, update } = renderOnDesk(
+    <Shell />,
+    { items: [request, reply] },
+    { 'POST /remote-browser': () => ({ status: 'limit' }) },
+    locale,
+  );
+  const launch = () => button(labels.remote.readingStart);
+  expect(launch()).toBeTruthy();
+  expect(screen.getAllByRole('link', { name: labels.reading })).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: labels.remote.control })).toBeNull();
+  expect(calls).toEqual([]);
+  update({ items: [reply] });
+  expect(launch()).toBeTruthy();
+  expect(calls).toEqual([]);
+  await act(async () => fireEvent.click(launch()));
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.body).toEqual({
+    action: 'start',
+    network: 'web',
+    control: expect.any(String),
+    url: 'https://search.naver.com/search.naver?query=%EC%98%A4%EB%8A%98%EC%9D%98+%EC%9A%B4%EC%84%B8',
+  });
+  expect(screen.getByRole('alert').textContent).toContain(labels.remote.limit);
 });
 
 it('only offers a single explicit user destination, never a model-supplied destination', () => {
