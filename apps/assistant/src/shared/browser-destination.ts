@@ -28,8 +28,22 @@ export function checkedAddress(raw: string): URL | undefined {
     : undefined;
 }
 
-/** Keep the exact, single address that was typed. Do not build links from partial URLs. */
-export function writtenDestination(text: string): URL | undefined {
+const HOME_KO =
+  /^(?:\ub124\uc774\ubc84|naver)(?:\s*(?:\ud648\ud398\uc774\uc9c0|\ud648|\uba54\uc778|\ud398\uc774\uc9c0|\uc0ac\uc774\ud2b8))?(?:\uc744|\ub97c)?\s*(?:\uc880\s*)?(?:\uc5f4\uc5b4|\ub744\uc6cc|\ucf1c|\ubcf4\uc5ec)(?:\s*(?:\uc918|\ubd10|\uc8fc\uc138\uc694|\uc8fc\ub77c))?[.!?]?$/iu;
+const HOME_EN =
+  /^(?:please\s+)?(?:open|visit|show(?: me)?)\s+(?:the\s+)?naver(?:['’]s)?(?:\s+(?:home\s?page|page|site|website))?[.!?]?$/iu;
+
+/** A whole-message navigation request may suggest a review, never an automatic visit. */
+export function namedHomepage(text: string): URL | undefined {
+  const request = text.trim().normalize('NFC');
+  if (HOME_KO.test(request) || HOME_EN.test(request)) return checkedAddress('https://www.naver.com/');
+  return undefined;
+}
+
+/** Keep an explicit address verbatim. Do not build links from partial URLs. */
+export function personDestination(text: string): URL | undefined {
+  const home = namedHomepage(text);
+  if (home) return home;
   const words = text.split(/\s+/u).filter((word) => /^https?:\/\//iu.test(word));
   return words.length === 1 && words[0] ? checkedAddress(words[0]) : undefined;
 }

@@ -4,7 +4,7 @@ import { checkedAddress } from './browser-destination';
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 export const REMOTE_MS = 150_000;
 export type TRemoteRequest =
-  | { action: 'start'; url: string; control: string }
+  | { action: 'start'; url: string; control: string; network?: 'web' }
   | { action: 'snapshot'; control: string }
   | { action: 'assist'; control: string; frame: string; instruction: string }
   | { action: 'click'; control: string; frame: string }

@@ -10,7 +10,7 @@ import { EntryCard } from '../agenda';
 import { addressOf } from '../app/address';
 import { fill, useWords } from '../app/words';
 import { ContinueInBrowser } from '../connections/BrowserHandoff';
-import { previewDestination, writtenDestination } from '../connections/browser-destination';
+import { previewDestination, personDestination } from '../connections/browser-destination';
 import { words } from '../messages/thread';
 import { PushCard } from '../push';
 import { Button, Icon } from '../ui';
@@ -130,7 +130,7 @@ export const Item = memo(function Item(props: IItemProps) {
   const { text } = props.item;
   const sent = props.item.cause === 'said';
   const reading = sent ? readingDestination(text) : undefined;
-  const url = reading ?? (sent ? writtenDestination(text) : undefined);
+  const url = reading ?? (sent ? personDestination(text) : undefined);
   const frames = props.preview?.frames;
   const fromPreview =
     url &&

@@ -1,8 +1,8 @@
-/** A project's settings: what it is, the limits (which an operator may change), and deleting it. */
-import type { IProjectView } from '@robota-sdk/agent-platform/client';
+/** A project's settings, including the limits only an operator may change. */
+import { REMOTE_BROWSER_NETWORKS, type IProjectView } from '@robota-sdk/agent-platform/client';
 import { copyButton, el, facts, field, instant } from '../dom.js';
 import { count, effectiveLimits } from '../format.js';
-import { client, goOn, guard, isAdmin, onSubmit } from '../state.js';
+import { client, goOn, guard, isAdmin, onSubmit, state } from '../state.js';
 
 export function settings(project: IProjectView): HTMLElement {
   return el(
@@ -27,9 +27,59 @@ export function settings(project: IProjectView): HTMLElement {
         ],
       ]),
     ),
+    isAdmin() || (state.session.account && state.session.account.id === project.ownerId)
+      ? remoteBrowser(project)
+      : null,
     isAdmin() ? operatorControls(project) : null,
     removal(project),
   );
+}
+
+function remoteBrowser(project: IProjectView): HTMLElement {
+  const saved = project.remoteBrowserNetwork ?? 'application';
+  const labels = { application: 'App default', origin: 'Starting host only', web: 'Full web' };
+  const access = el(
+    'select',
+    { required: true },
+    ...REMOTE_BROWSER_NETWORKS.map((value) =>
+      el(
+        'option',
+        { value, selected: saved === value },
+        saved === value ? `${labels[value]} (saved)` : labels[value],
+      ),
+    ),
+  );
+  const save = el('button', { type: 'submit', class: 'secondary' }, 'Save access');
+  const message = el('p', { class: 'form-error', attrs: { role: 'alert' } });
+  const form = el(
+    'form',
+    { class: 'stack pd-panel settings-group' },
+    el('h2', {}, 'Remote browser'),
+    el(
+      'p',
+      {},
+      'This setting applies to new interactive tabs in supported apps. Public web tools and AI screen permissions stay the same.',
+    ),
+    el(
+      'p',
+      { class: 'muted' },
+      'App default lets the app choose. Full web allows styles, images, scripts, sign-in redirects and tracking from other sites. Restricting tabs to the starting host can break layouts and sign-ins.',
+    ),
+    el('div', { class: 'row end' }, field('Website access', access), save),
+    message,
+  );
+  onSubmit(form, save, message, async () => {
+    const choice = REMOTE_BROWSER_NETWORKS.find((value) => value === access.value);
+    if (!choice) return;
+    access.disabled = true;
+    try {
+      await client.setRemoteBrowserNetwork(project.id, choice);
+      goOn(form, `#/projects/${project.id}/settings`, `Access saved for ${project.name}`);
+    } finally {
+      access.disabled = false;
+    }
+  });
+  return form;
 }
 
 /** A deletion that is typed out, so it is never one stray click. */

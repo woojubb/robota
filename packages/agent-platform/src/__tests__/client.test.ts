@@ -40,6 +40,26 @@ const refusalOf = (work: Promise<unknown>): Promise<PlatformApiError> =>
 
 afterEach(() => vi.restoreAllMocks());
 
+it('never follows a redirect or accepts an ambiguous remote browser policy', async () => {
+  const replies = [
+    Response.redirect('https://elsewhere.test/'),
+    json({ network: 'web' }, 202),
+    json({ network: 'all' }),
+    json({ network: 'web', extra: true }),
+    json({}),
+    json(null),
+  ];
+  for (const reply of replies) {
+    const request = vi.fn(async () => reply.clone());
+    const client = new PlatformClient({ baseUrl: 'https://platform.test', fetch: request });
+    await expect(client.remoteBrowserNetwork()).rejects.toBeInstanceOf(PlatformApiError);
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      new URL('https://platform.test/v1/project/remote-browser'),
+      expect.objectContaining({ method: 'GET', redirect: 'manual' }),
+    );
+  }
+});
+
 it('omits absent resource filters on both routes and passes supplied values to the server', async () => {
   const { client, called } = reach(json({ rows: [] }));
   const dates = { from: '2026-12-01', to: '2026-12-31' };

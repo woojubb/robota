@@ -48,6 +48,7 @@ export const MANAGEMENT_ROUTES = {
   projectGet: route('GET', '/v1/projects/:projectId', 'account'),
   projectDelete: route('DELETE', '/v1/projects/:projectId', 'account'),
   projectSetLimits: route('PUT', '/v1/projects/:projectId/limits', 'operator'),
+  projectSetRemoteBrowserNetwork: route('PUT', '/v1/projects/:projectId/remote-browser', 'account'),
   projectSuspend: route('POST', '/v1/projects/:projectId/suspend', 'operator'),
   projectResume: route('POST', '/v1/projects/:projectId/resume', 'operator'),
   keyIssue: route('POST', '/v1/projects/:projectId/keys', 'account'),
@@ -82,6 +83,7 @@ export const MANAGEMENT_ROUTES = {
 /** What a project's backend calls with its key. */
 export const RUN_ROUTES = {
   projectCapabilities: route('GET', '/v1/project/capabilities', 'project'),
+  remoteBrowserNetwork: route('GET', '/v1/project/remote-browser', 'project'),
   usage: route('GET', '/v1/usage', 'project'),
   quote: route('GET', '/v1/usage/quote', 'project'),
   resourceUsage: route('GET', '/v1/usage/resources', 'project'),
