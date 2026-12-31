@@ -8,7 +8,16 @@ it('uses only the fixed public term even when a personal detail follows the requ
   expect(url?.search).toBe('?query=%EC%98%A4%EB%8A%98%EC%9D%98+%EC%9A%B4%EC%84%B8');
 });
 
+it('distinguishes sentence punctuation from a different hostname', () => {
+  expect(readingDestination('Check my daily fortune on Naver. Focus on love.')?.href).toBe(
+    readingURL().href,
+  );
+  expect(readingDestination('Check my daily fortune on naver.com.')?.href).toBe(readingURL().href);
+});
+
 it.each([
+  'Search naver.com.example.org for my fortune',
+  'Search naver.example for my fortune',
   'Do not search Naver for my fortune',
   'My love life today',
   'Compare an investment fortune and Naver',

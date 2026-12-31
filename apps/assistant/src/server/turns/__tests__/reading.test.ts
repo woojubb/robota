@@ -71,6 +71,30 @@ describe('a person requesting a reading from a specific site', () => {
     expect(t.seen.calls).toEqual([]);
   });
 
+  it.each([
+    [ko.named, 'love'],
+    [ko.quoted, 'love'],
+    [ko.corrected, 'daily'],
+    [ko.switchSite, 'love'],
+    [ko.source, 'daily'],
+    [ko.focus, 'love'],
+    [ko.andFocus, 'love'],
+    ['Check my daily fortune on Naver. I want to know about my love life.', 'love'],
+    ['Search Naver for today’s fortune, especially my love life', 'love'],
+    ['Search Naver for my daily fortune and love life. Born 1980-03-04.', 'love'],
+    ['Please use Naver to check my fortune, not Desk', 'daily'],
+    ['Search Naver for today’s fortune instead of using Desk', 'daily'],
+    ['Go to Naver and check my horoscope. What about my love life?', 'love'],
+  ])(
+    'handles a single reading including a focus or source clarification for %s',
+    async (words, focus) => {
+      const t = talk();
+      await t.say(words);
+      expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus }]);
+      expect(t.seen.calls).toEqual([]);
+    },
+  );
+
   it('keeps a trailing second task when deciding what a retry means', async () => {
     const t = talk();
     await t.say(
@@ -106,6 +130,16 @@ describe('a person requesting a reading from a specific site', () => {
 
   it.each([
     ko.mixed,
+    ko.alarm,
+    ko.before,
+    ko.joined,
+    ko.afterFocus,
+    'Search Naver for my fortune. What is 17 + 25?',
+    'Search Naver for my fortune, what is the capital of France?',
+    'Search Naver for my fortune and love life. What is the time?',
+    'What is a prime number? Search Naver for my fortune',
+    'Search Naver for my fortune; sing a song',
+    'Search Naver for my fortune especially love life then teach me yoga',
     ko.declined,
     ko.shared,
     ko.generic,

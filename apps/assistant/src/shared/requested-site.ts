@@ -1,7 +1,7 @@
 import { checkedAddress } from './browser-destination';
 
 const PORTAL =
-  /(?:^|[^\p{L}\p{N}.@_-])(?:\ub124\uc774\ubc84|naver(?![\w.-])|(?:www\.)?naver\.com(?![\w.-]))/iu;
+  /(?:^|[^\p{L}\p{N}.@_-])(?:\ub124\uc774\ubc84|(?:naver|(?:www\.)?naver\.com)(?![\w-]|\.(?!\s|$)))/iu;
 const READING =
   /\uc6b4\uc138|\uc560\uc815\uc6b4|\uc5f0\uc560\uc6b4|\b(?:fortune(?!\s+500)|horoscope|love reading)\b/iu;
 const INTENT =
