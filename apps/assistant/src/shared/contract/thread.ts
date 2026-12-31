@@ -21,7 +21,9 @@ export type TCard =
   | { kind: 'action'; action: IActionView }
   | { kind: 'mcp'; approval: IMcpApprovalView }
   /** Offers to turn notifications on. */
-  | { kind: 'push' };
+  | { kind: 'push' }
+  /** Only a public topic. A viewer, its frames and any private result stay outside the thread. */
+  | { kind: 'reading'; focus: 'daily' | 'love' };
 
 export interface INamedMemory {
   id: string;

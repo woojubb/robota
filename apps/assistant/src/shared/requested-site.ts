@@ -1,7 +1,7 @@
 import { checkedAddress } from './browser-destination';
 
 const PORTAL =
-  /(?:^|[^\p{L}\p{N}.@_-])(?:\ub124\uc774\ubc84|naver(?![\w.-])|(?:www\.)?naver\.com(?![\w.-]))/iu;
+  /(?:^|[^\p{L}\p{N}.@_-])(?:\ub124\uc774\ubc84|(?:naver|(?:www\.)?naver\.com)(?![\w-]|\.(?!\s|$)))/iu;
 const READING =
   /\uc6b4\uc138|\uc560\uc815\uc6b4|\uc5f0\uc560\uc6b4|\b(?:fortune(?!\s+500)|horoscope|love reading)\b/iu;
 const INTENT =
@@ -35,10 +35,21 @@ export function readingIntent(text: string) {
   return 'handoff';
 }
 
-/** Only this fixed public topic may open on a direct gesture. No text from the message enters the URL. */
-export function readingDestination(text: string): URL | undefined {
-  if (readingIntent(text) !== 'handoff') return;
+export function readingFocus(text: string): 'daily' | 'love' {
+  return /\uc560\uc815\uc6b4|\uc5f0\uc560\uc6b4|\uc5f0\uc560|\uc560\uc815|\b(?:love|romance|romantic|relationships?)\b/iu.test(
+    text.normalize('NFC'),
+  )
+    ? 'love'
+    : 'daily';
+}
+
+/** Rebuild the fixed public URL for each person. Never include their message or profile. */
+export function readingURL(): URL {
   const destination = new URL('https://search.naver.com/search.naver');
   destination.searchParams.set('query', '\uc624\ub298\uc758 \uc6b4\uc138');
-  return checkedAddress(destination.href);
+  return destination;
+}
+
+export function readingDestination(text: string): URL | undefined {
+  return readingIntent(text) === 'handoff' ? checkedAddress(readingURL().href) : undefined;
 }

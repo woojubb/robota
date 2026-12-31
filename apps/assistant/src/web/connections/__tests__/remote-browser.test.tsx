@@ -2,6 +2,9 @@
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { UUID } from '../../../shared/remote-browser';
+import { readingURL } from '../../../shared/requested-site';
+import { RemoteControl } from '../RemoteControl';
 import { LOCALES } from '../../../shared/contract';
 import { standInBrowser } from '../../app/__tests__/browser';
 import { Shell } from '../../app/Shell';
@@ -65,7 +68,9 @@ for (const url of [
       const { calls } = renderOnDesk(
         <ContinueInBrowser url={url} />,
         {},
-        { [route]: ({ body }) => ((body as { action: string }).action === 'start' ? open : closed) },
+        {
+          [route]: ({ body }) => ((body as { action: string }).action === 'start' ? open : closed),
+        },
         locale,
       );
       fireEvent.click(button(labels.control));
@@ -363,4 +368,204 @@ it('tries to stop the same control when a launch response is lost', async () => 
     route,
     body: { action: 'stop', control: (calls[0]?.body as { control: string }).control },
   });
+});
+
+const reading = (focus: 'love' | 'daily', url = readingURL()) => (
+  <RemoteControl url={url} reading={focus} address={<strong>{url.href}</strong>} local="Local" />
+);
+
+const click = async (label: string) => {
+  await act(async () => {
+    fireEvent.click(button(label));
+  });
+};
+
+const seen = { status: 'interpreted', text: 'From the visible result only' } as const;
+
+it.each(LOCALES)(
+  'opens the disclosed query once and reads only a chosen frame in %s',
+  async (locale) => {
+    const focus = locale === 'ko' ? 'love' : 'daily';
+    const labels = words[locale].remote;
+    const { calls, update } = renderOnDesk(
+      reading(focus),
+      {},
+      {
+        [route]: ({ body }) => {
+          const action = (body as { action: string }).action;
+          return action === 'start' ? open : action === 'interpret' ? seen : closed;
+        },
+      },
+      locale,
+    );
+    const query = readingURL().searchParams.get('query');
+    expect(document.body.textContent).toContain('search.naver.com');
+    expect(document.body.textContent).toContain(query);
+    expect(document.body.textContent).not.toContain(encodeURIComponent(query ?? ''));
+    expect(screen.getByText(labels.readingNotice)).toBeTruthy();
+    expect(calls).toEqual([]);
+    await click(labels.readingStart);
+    const first = calls[0]?.body as { control: string };
+    expect(first).toEqual({
+      action: 'start',
+      control: expect.any(String),
+      network: 'web',
+      url: readingURL().href,
+    });
+    const tab = frame();
+    if (!tab) throw new Error('No live tab');
+    const label = focus === 'love' ? labels.readLove : labels.readDaily;
+    expect(button(label).hasAttribute('disabled')).toBe(true);
+    fireEvent.load(tab);
+    fireEvent.load(tab);
+    expect(calls).toHaveLength(1);
+    expect(screen.getByText(labels.readingShare)).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: words[locale].task.start })).toBeNull();
+    await click(label);
+    expect(calls[1]?.body).toEqual({
+      action: 'interpret',
+      focus,
+      control: first.control,
+      locale,
+      ticket: expect.stringMatching(UUID),
+    });
+    expect(frame()).toBe(tab);
+    expect(within(screen.getByRole('dialog')).getByText(seen.text)).toBeTruthy();
+    await click(labels.end);
+    expect(frame()).toBeNull();
+    expect(calls[2]?.body).toEqual({ action: 'stop', control: first.control });
+    expect(screen.getByText(seen.text)).toBeTruthy();
+    expect(JSON.stringify([localStorage, sessionStorage])).not.toContain(seen.text);
+    update({ person: 'another' });
+    expect(screen.queryByText(seen.text)).toBeNull();
+    expect(calls).toHaveLength(3);
+  },
+);
+
+it('refuses a mismatched address before any reading can be opened', () => {
+  const { calls } = renderOnDesk(
+    reading('love', new URL('https://search.naver.com/search.naver?query=other')),
+  );
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(calls).toEqual([]);
+});
+
+it('retains the same result page on missing evidence and clears a previous interpretation', async () => {
+  let results = 0;
+  const { calls } = renderOnDesk(
+    reading('love'),
+    {},
+    {
+      [route]: ({ body }) => {
+        const action = (body as { action: string }).action;
+        if (action === 'interpret') return results++ ? { status: 'noResult' } : seen;
+        return action === 'start' ? open : closed;
+      },
+    },
+  );
+  await click(t.remote.readingStart);
+  const tab = frame();
+  if (!tab) throw new Error('No live tab');
+  fireEvent.load(tab);
+  await click(t.remote.readLove);
+  expect(screen.getByText(seen.text)).toBeTruthy();
+  await click(t.remote.readLove);
+  expect(calls[2]?.body).not.toEqual(calls[1]?.body);
+  expect(screen.getByText(t.remote.noResult)).toBeTruthy();
+  expect(screen.queryByText(seen.text)).toBeNull();
+  expect(frame()).toBe(tab);
+  await click(t.remote.end);
+  expect(screen.queryByText(seen.text)).toBeNull();
+  expect(calls).toHaveLength(4);
+});
+
+it('does not replay or display an interpretation after the viewer closes', async () => {
+  let finish: (answer: typeof seen) => void = () => {};
+  const pending = new Promise<typeof seen>((resolve) => {
+    finish = resolve;
+  });
+  const { calls } = renderOnDesk(
+    reading('love'),
+    {},
+    {
+      [route]: ({ body }) => {
+        const action = (body as { action: string }).action;
+        return action === 'start' ? open : action === 'interpret' ? pending : closed;
+      },
+    },
+  );
+  await click(t.remote.readingStart);
+  const tab = frame();
+  if (!tab) throw new Error('No live tab');
+  fireEvent.load(tab);
+  await click(t.remote.readLove);
+  expect(button(t.remote.readLove).hasAttribute('disabled')).toBe(true);
+  expect(tab.hasAttribute('inert')).toBe(true);
+  await click(t.remote.end);
+  await click(t.remote.readingStart);
+  await act(async () => finish(seen));
+  expect(screen.queryByText(seen.text)).toBeNull();
+  expect(calls).toHaveLength(4);
+});
+
+it('locks input on a lost reply and ignores an interpretation that arrives after timeout', async () => {
+  let finish: (answer: typeof seen) => void = () => {};
+  const pending = new Promise<typeof seen>((resolve) => {
+    finish = resolve;
+  });
+  const { calls } = renderOnDesk(
+    reading('daily'),
+    {},
+    {
+      [route]: ({ body }) => {
+        const action = (body as { action: string }).action;
+        return action === 'start'
+          ? { ...open, remainingMs: 90_000 }
+          : action === 'interpret'
+            ? pending
+            : closed;
+      },
+    },
+  );
+  await click(t.remote.readingStart);
+  const tab = frame();
+  if (!tab) throw new Error('No live tab');
+  fireEvent.load(tab);
+  await click(t.remote.readDaily);
+  await act(async () => vi.advanceTimersByTimeAsync(45_001));
+  await act(async () => finish(seen));
+  expect(screen.getByRole('alert').textContent).toBe(t.help.captureUncertain);
+  expect(screen.queryByText(seen.text)).toBeNull();
+  expect(tab.hasAttribute('inert')).toBe(true);
+  expect(button(t.remote.readDaily).hasAttribute('disabled')).toBe(true);
+  await click(t.remote.end);
+  expect(calls).toHaveLength(3);
+});
+
+it('forgets the temporary reply if the person leaves and comes back', async () => {
+  const { calls } = renderOnDesk(
+    reading('love'),
+    {},
+    {
+      [route]: ({ body }) => {
+        const action = (body as { action: string }).action;
+        return action === 'start' ? open : action === 'interpret' ? seen : closed;
+      },
+    },
+  );
+  await click(t.remote.readingStart);
+  const tab = frame();
+  if (!tab) throw new Error('No live tab');
+  fireEvent.load(tab);
+  await click(t.remote.readLove);
+  await click(t.remote.end);
+  expect(screen.getByText(seen.text)).toBeTruthy();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get');
+  visibility.mockReturnValue('hidden');
+  fireEvent(document, new Event('visibilitychange'));
+  visibility.mockReturnValue('visible');
+  fireEvent(document, new Event('visibilitychange'));
+  expect(screen.queryByText(seen.text)).toBeNull();
+  expect(calls).toHaveLength(3);
 });

@@ -143,6 +143,16 @@ within five minutes, earlier if the conversation changes or the service restarts
 records can include screenshots until deletion. Named connections and scheduled turns do not get
 the browser.
 
+### Read a result together
+
+Ask for today's fortune on the supported search portal. Mention love if you want the relationship
+section. The reply offers a fixed public search. Your words and profile stay out of that address.
+Open it in Desk, fill in the site's form yourself, then scroll the result into view and move any
+personal details off screen. Use the reading button to share the entire current tab image with AI.
+Only the requested section is interpreted. If it is missing, show that part of the result and try
+again. The explanation is temporary and stays out of conversation history and exports. Closing
+the remote tab returns you to the card. An ordinary browser tab does not share its screen.
+
 ### Direct control and AI help
 
 Choose **Remote control** beside a public link in the conversation, a preview or a draft.

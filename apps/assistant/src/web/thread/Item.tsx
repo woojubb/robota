@@ -3,7 +3,7 @@ import { oneLine } from '@robota-sdk/service-kit/web';
 import { memo, useState } from 'react';
 
 import type { IBrowserPreview, IEntryInput, IItem, INamedMemory } from '../../shared/contract';
-import { readingDestination } from '../../shared/requested-site';
+import { readingDestination, readingFocus, readingURL } from '../../shared/requested-site';
 import { ActionCard } from '../actions';
 import { McpCard } from '../actions/McpCard';
 import { EntryCard } from '../agenda';
@@ -58,6 +58,8 @@ function Sources({ sources }: { sources: NonNullable<IItem['sources']> }) {
 
 function Cards({ cards }: { cards: NonNullable<IItem['cards']> }) {
   return cards.map((card) => {
+    if (card.kind === 'reading')
+      return <ContinueInBrowser key="reading" url={readingURL()} reading={card.focus} />;
     if (card.kind === 'entry')
       return <EntryCard key={`${card.entry.id} ${card.occurrence ?? ''}`} card={card} />;
     if (card.kind === 'action') return <ActionCard key={card.action.id} card={card} />;
@@ -73,6 +75,7 @@ function entryFrom(asked: string): Partial<IEntryInput> {
 
 interface IItemProps {
   item: IItem;
+  guided?: boolean;
   preview?: IBrowserPreview;
   /** What the person had said before it, when it promises something the agenda does not hold. */
   asked?: string;
@@ -128,7 +131,7 @@ export const Item = memo(function Item(props: IItemProps) {
   const t = useWords(words);
   if (props.item.who !== 'person') return <Assistant {...props} />;
   const { text } = props.item;
-  const sent = props.item.cause === 'said';
+  const sent = props.item.cause === 'said' && !props.guided;
   const reading = sent ? readingDestination(text) : undefined;
   const url = reading ?? (sent ? personDestination(text) : undefined);
   const frames = props.preview?.frames;
@@ -151,7 +154,7 @@ export const Item = memo(function Item(props: IItemProps) {
       {url && !fromPreview ? (
         <div className="mine-with-site">
           <Mine text={text} />
-          <ContinueInBrowser url={url} reading={!!reading} />
+          <ContinueInBrowser url={url} {...(reading ? { reading: readingFocus(text) } : {})} />
         </div>
       ) : (
         <Mine text={text} />
