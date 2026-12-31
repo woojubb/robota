@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 
-import { REMOTE_MS, remoteAddress, remoteResourceHosts, viewerUrl } from '../../shared/remote-browser';
+import { REMOTE_MS, remoteAddress, viewerUrl } from '../../shared/remote-browser';
 import { usePlace, type IPlace } from '../app/address';
 import { useVisible } from '../app/browser';
 import { useDesk } from '../app/desk';
@@ -70,7 +70,10 @@ function Live({
   return (
     <div className="remote-live">
       <div className="remote-toolbar">
-        <strong dir="ltr">{origin}</strong>
+        <div className="remote-origin">
+          <span>{t.startingSite}</span>
+          <strong dir="ltr">{origin}</strong>
+        </div>
         <span role="timer" aria-label={t.remaining} dir="ltr">
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </span>
@@ -99,7 +102,6 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
   const labels = useWords(words);
   const t = labels.remote;
   const { call } = useDesk();
-  const resources = remoteResourceHosts(url);
   const [stage, setStage] = useState<TStage>('review');
   const active = useRef<string>(undefined);
 
@@ -143,12 +145,7 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
     setStage('starting');
     try {
       const result = await call('POST /remote-browser', {
-        body: {
-          action: 'start',
-          url: url.href,
-          control,
-          ...(resources.length ? { resources } : {}),
-        },
+        body: { action: 'start', url: url.href, control, network: 'web' },
         signal: AbortSignal.timeout(25_000),
       });
       if (active.current !== control) {
@@ -189,22 +186,9 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
           {address}
           {stage === 'review' ? (
             <>
-              {resources.length ? (
-                <>
-                  <p>{t.fresh}</p>
-                  <div className="remote-resources">
-                    <p>{t.resources}</p>
-                    <ul role="list" dir="ltr">
-                      {resources.map((host) => (
-                        <li key={host}>{host}</li>
-                      ))}
-                    </ul>
-                    <p>{t.originOnly}</p>
-                  </div>
-                </>
-              ) : (
-                <p>{t.separate}</p>
-              )}
+              <p>{t.fresh}</p>
+              <p>{t.web}</p>
+              <p>{t.originOnly}</p>
               <p>{t.privacy}</p>
               <p>{t.safety}</p>
               <div className="actions">

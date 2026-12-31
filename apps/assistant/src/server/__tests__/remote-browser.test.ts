@@ -92,7 +92,7 @@ function mock(url = viewer) {
 
 it('asks for a fresh host-restricted browser, interactive tab and no recording', async () => {
   const { browser, remote } = mock();
-  const id = await remote.acquire(address, false);
+  const id = await remote.acquire(address, 'origin');
   expect(browser.acquire).toHaveBeenCalledWith({
     guardrails: { allowedDomains: [address.hostname] },
     keepAlive: 30000,
@@ -110,12 +110,11 @@ it('asks for a fresh host-restricted browser, interactive tab and no recording',
   expect(remoteBrowser(undefined)).toBeUndefined();
 });
 
-it('allows reviewed page resources without treating their hosts as observable origins', async () => {
+it('omits hostname filters for web access without widening observable origins', async () => {
   const { browser, remote, tree, called } = mock();
   const page = new URL('https://search.naver.com/search.naver?query=tea');
-  const id = await remote.acquire(page, true);
+  const id = await remote.acquire(page, 'web');
   expect(browser.acquire).toHaveBeenCalledExactlyOnceWith({
-    guardrails: { allowedDomains: [page.hostname, 'ssl.pstatic.net', 'search.pstatic.net'] },
     keepAlive: 30000,
     recording: false,
   });
@@ -129,19 +128,14 @@ it('allows reviewed page resources without treating their hosts as observable or
   await remote.close(id);
 });
 
-it('keeps the home and search networks separate and older clients on one host', async () => {
-  const home = new URL('https://www.naver.com/');
-  const search = new URL('https://search.naver.com/search.naver?query=tea');
-  for (const { page, reviewed, extras } of [
-    { page: home, reviewed: true, extras: ['ssl.pstatic.net', 'pm.pstatic.net', 's.pstatic.net'] },
-    { page: home, reviewed: false, extras: [] },
-    { page: search, reviewed: false, extras: [] },
-    { page: address, reviewed: false, extras: [] },
-  ]) {
+it('applies the same project choice on unrelated sites without special cases', async () => {
+  for (const page of [new URL('https://www.naver.com/'), address]) {
     const { browser, remote } = mock();
-    await remote.acquire(page, reviewed);
-    expect(browser.acquire).toHaveBeenCalledExactlyOnceWith({
-      guardrails: { allowedDomains: [page.hostname, ...extras] },
+    await remote.acquire(page, 'web');
+    expect(browser.acquire).toHaveBeenCalledExactlyOnceWith({ keepAlive: 30000, recording: false });
+    await remote.acquire(page, 'origin');
+    expect(browser.acquire).toHaveBeenLastCalledWith({
+      guardrails: { allowedDomains: [page.hostname] },
       keepAlive: 30000,
       recording: false,
     });
@@ -205,7 +199,7 @@ it('accepts a reviewed sign-in page, never credentials, private addresses or loo
 
 it('confines review to the same document and one guarded pointer pair', async () => {
   const { remote, called, tree } = mock();
-  const id = await remote.acquire(address, false);
+  const id = await remote.acquire(address, 'origin');
   await remote.view(id, address);
   const point = { x: 0, y: 0 };
   const current = async () => true;
@@ -265,7 +259,7 @@ const active = () => true;
 
 async function observe() {
   const app = mock();
-  const id = await app.remote.acquire(address, false);
+  const id = await app.remote.acquire(address, 'origin');
   await app.remote.view(id, address);
   if (!app.remote.observe || !app.remote.advance) throw new Error('Missing automatic navigation');
   const view = await app.remote.observe(id);
@@ -291,7 +285,7 @@ it.each(['navigation', 'pixels', 'afterCapture', 'lease'])(
   'refuses a change during the last verification (%s)',
   async (what) => {
     const { remote, tree, called, hook } = mock();
-    const id = await remote.acquire(address, false);
+    const id = await remote.acquire(address, 'origin');
     await remote.view(id, address);
     const frame = await remote.snapshot(id);
     let checks = 0;
@@ -315,7 +309,7 @@ it.each(['navigation', 'pixels', 'afterCapture', 'lease'])(
 
 it('hands visible credential fields to the person before capture and checks them again after capture', async () => {
   const { remote, hook, called } = mock();
-  const id = await remote.acquire(address, false);
+  const id = await remote.acquire(address, 'origin');
   await remote.view(id, address);
   const initial = hook.links;
   hook.links = null;
@@ -339,7 +333,7 @@ it.each([
   'javascript:void(0)',
 ])('keeps a rejected link out of the model and refuses to move to %s', async (href) => {
   const { remote, hook, called } = mock();
-  const id = await remote.acquire(address, false);
+  const id = await remote.acquire(address, 'origin');
   await remote.view(id, address);
   hook.links = [{ x: 0.5, y: 0.5, href }];
   const view = await remote.observe?.(id);

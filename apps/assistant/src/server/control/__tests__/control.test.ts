@@ -42,7 +42,7 @@ function setup() {
 it('opens once, isolates the viewer from chat and unrelated sessions, and forgets the browser when stopped', async () => {
   const { s, browser, start, stop, take } = setup();
   expect(await start()).toEqual({ status: 'open', viewer, remainingMs: 150000 });
-  expect(browser.acquire).toHaveBeenCalledExactlyOnceWith(new URL(url), false);
+  expect(browser.acquire).toHaveBeenCalledExactlyOnceWith(new URL(url), 'origin');
   expect(browser.view).toHaveBeenCalledExactlyOnceWith('opaque-id', new URL(url));
   expect(take).toHaveBeenCalledExactlyOnceWith('remoteBrowsers');
   await stop(control, 'session-2');
@@ -111,39 +111,79 @@ it('rejects invalid routes, private addresses and extra fields before reserving 
   expect((await stage().request(route, { body: request })).body).toEqual({ status: 'unavailable' });
 });
 
-it('checks the reviewed resources for this exact page before consuming a launch', async () => {
-  const { s, take, browser, stop } = setup();
-  const page = 'https://search.naver.com/search.naver?query=tea';
-  const request = { action: 'start', control, url: page };
-  const resources = ['ssl.pstatic.net', 'search.pstatic.net'];
-  for (const body of [
-    { ...request, resources: [] },
-    { ...request, resources: null },
-    { ...request, resources: resources.join(',') },
-    { ...request, resources: resources.slice(0, 1) },
-    { ...request, resources: [...resources].reverse() },
-    { ...request, resources: ['*.pstatic.net', resources[1]] },
-    { ...request, resources: [...resources, 'another.example.org'] },
-    { ...request, resources, extra: true },
-    { ...request, resources, url: 'https://www.naver.com/' },
-    { ...request, resources, url: 'https://search.naver.com/login' },
-    { ...request, resources, url: 'https://search.naver.com.example.org/search.naver?query=tea' },
-    { ...request, resources: [], url },
+function reviewedStart() {
+  const fixture = setup();
+  const policy = vi.fn(async (): Promise<{ network: 'application' | 'origin' | 'web' }> => ({
+    network: 'application',
+  }));
+  fixture.s.host.platform.remoteBrowserNetwork = policy;
+  const body = { action: 'start', control, url, network: 'web' };
+  const open = () => fixture.s.request(route, { body, session }).then((result) => result.body);
+  return { ...fixture, policy, body, open };
+}
+
+it.each(['application', 'web', 'origin'] as const)(
+  'applies the project preference %s to a reviewed tab without sharing the destination',
+  async (network) => {
+    const { browser, open, policy } = reviewedStart();
+    policy.mockResolvedValue({ network });
+    expect(await open()).toHaveProperty('viewer');
+    expect(policy).toHaveBeenCalledWith();
+    expect(browser.acquire).toHaveBeenCalledExactlyOnceWith(
+      new URL(url),
+      network === 'origin' ? 'origin' : 'web',
+    );
+  },
+);
+
+it('does not let callers choose a host list or silently expand an old review', async () => {
+  const { s, take, browser, policy, body, start } = reviewedStart();
+  for (const extra of [
+    { network: 'origin' },
+    { network: null },
+    { network: true },
+    { network: '*' },
+    { resources: ['other.example.org'] },
+    { extra: 1 },
   ]) {
-    expect((await s.request(route, { body, session })).status).toBe(400);
+    expect((await s.request(route, { body: { ...body, ...extra }, session })).status).toBe(400);
   }
-  expect(browser.acquire).not.toHaveBeenCalled();
+  expect(policy).not.toHaveBeenCalled();
   expect(take).not.toHaveBeenCalled();
-  expect(s.core.today('remoteBrowsers')).toBe(0);
-  const reply = await s.request(route, { body: { ...request, resources }, session });
-  expect(reply.body).toHaveProperty('status', 'open');
-  expect(browser.acquire).toHaveBeenCalledExactlyOnceWith(new URL(page), true);
-  expect(browser.view).toHaveBeenCalledExactlyOnceWith('opaque-id', new URL(page));
+  expect(await start()).toHaveProperty('viewer');
+  expect(browser.acquire).toHaveBeenCalledExactlyOnceWith(new URL(url), 'origin');
+});
+
+it('fails closed on unknown or unavailable project settings before booking service capacity', async () => {
+  for (const answer of [{}, { network: 'other' }, undefined]) {
+    const { browser, open, policy, take } = reviewedStart();
+    if (answer) policy.mockResolvedValue(answer as never);
+    else policy.mockRejectedValue(new Error('private'));
+    expect(await open()).toEqual({ status: 'unavailable' });
+    expect(take).not.toHaveBeenCalled();
+    expect(browser.acquire).not.toHaveBeenCalled();
+  }
+});
+
+it('keeps a cancellation while waiting for the project preference', async () => {
+  const { browser, open, stop, policy, take } = reviewedStart();
+  const read = gate<{ network: 'web' }>();
+  policy.mockImplementationOnce(read.wait);
+  const pending = open();
+  await read.entered;
   await stop();
-  const legacy = await s.request(route, { body: { ...request, control: other }, session });
-  expect(legacy.body).toHaveProperty('status', 'open');
-  expect(browser.acquire).toHaveBeenLastCalledWith(new URL(page), false);
-  await stop(other);
+  read.open({ network: 'web' });
+  expect(await pending).toEqual({ status: 'closed' });
+  expect(take).not.toHaveBeenCalled();
+  expect(browser.acquire).not.toHaveBeenCalled();
+});
+
+it('closes the tab without sending a URL if the project narrows access during launch', async () => {
+  const { browser, open, policy } = reviewedStart();
+  policy.mockResolvedValueOnce({ network: 'web' }).mockResolvedValue({ network: 'origin' });
+  expect(await open()).toEqual({ status: 'unavailable' });
+  expect(browser.view).not.toHaveBeenCalled();
+  expect(browser.close).toHaveBeenCalledExactlyOnceWith('opaque-id');
 });
 
 it('keeps a stop before a delayed start across a restart', async () => {

@@ -372,6 +372,7 @@ export interface IHost {
   testBrowserAllowed?(profileEmail: string): boolean;
   platform: Pick<
     PlatformClient,
+    | 'remoteBrowserNetwork'
     | 'putRun'
     | 'getRun'
     | 'answerRun'

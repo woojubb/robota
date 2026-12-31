@@ -2,10 +2,10 @@ import type { IBrowserCapture } from '@robota-sdk/agent-platform-robota/contract
 
 import { remotePage } from './remote-page';
 import type { TMove, TObservation, TProgress } from './remote-navigation';
-import { remoteAddress, remoteResourceHosts, viewerUrl } from '../shared/remote-browser';
+import { remoteAddress, viewerUrl } from '../shared/remote-browser';
 
 export interface IRemoteBrowser {
-  acquire(page: URL, resourcesReviewed: boolean): Promise<string>;
+  acquire(page: URL, network: 'origin' | 'web'): Promise<string>;
   view(id: string, url: URL): Promise<string>;
   snapshot(id: string): Promise<IBrowserCapture>;
   observe?(id: string): Promise<TObservation>;
@@ -43,12 +43,12 @@ export function remoteBrowser(binding: TBinding | undefined): IRemoteBrowser | u
   const opening = new Set<string>();
   const tabs = new Map<string, ReturnType<typeof remotePage>>();
   return {
-    async acquire(page, resourcesReviewed) {
+    async acquire(page, network) {
       try {
         const url = remoteAddress(page.href) ?? unavailable();
-        const resources = resourcesReviewed ? remoteResourceHosts(url) : [];
         const { sessionId } = await binding.acquire({
-          guardrails: { allowedDomains: [url.hostname, ...resources] },
+          // An empty allowlist blocks even the initial request. Omit it for ordinary browsing.
+          ...(network === 'web' ? {} : { guardrails: { allowedDomains: [url.hostname] } }),
           keepAlive: 30_000,
           recording: false,
         });

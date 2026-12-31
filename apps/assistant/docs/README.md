@@ -147,9 +147,12 @@ the browser.
 
 Choose **Remote control** beside a public link in the conversation, a preview or a draft.
 Review the exact destination and start a temporary browser. This opens the address again in a
-fresh profile. The remote browser can contact the approved hostname only for web requests.
-Another login hostname, pop-ups, third-party assets, passkeys or sites that restrict remote access
-may require **Continue in my browser**. The local tab and its cookies are never transferred.
+fresh profile. By default, Desk can load styles, images and scripts from other sites, follow
+redirects and reach sign-in pages. This can include trackers. Check the address in the viewer
+before entering anything. Project owners can limit new tabs to the starting hostname in Console
+project settings. That can break styles or sign-in. Connections to other sites do not authorize
+AI screen access there. Pop-ups, passkeys or sites that restrict remote access may require
+**Continue in my browser**. The local tab and its cookies are never transferred.
 
 Enter a goal and choose **Start AI** once. The assistant sees successive screenshots, follows
 visible same-origin links and scrolls while the viewer stays open. **Take over** pauses new actions.

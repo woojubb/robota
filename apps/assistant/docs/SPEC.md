@@ -47,9 +47,10 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   marks as model input. Leave images out of Desk conversation records and exports. Platform steps
   follow run retention.
 - A person can start a fresh remote browser for a reviewed destination. An explicit request for
-  a supported homepage can suggest its public address for review, never start the tab. The session
-  can also reach the exact resource hosts disclosed for that destination and accepted at launch.
-  This permits scripts as well as styles and images. An omitted list keeps the single-host policy.
+  a supported homepage can suggest its public address for review, never start the tab.
+  Desk requests full web access for new tabs after disclosing cross-site requests and redirects.
+  A project restriction or an older single-host review limits the tab to its starting hostname.
+  An unverified project setting cannot authorize broader access. A change affects future launches.
   Only the initiating session receives a short-lived interactive viewer. A task the person starts
   can use successive screenshots to follow links and scroll only on the reviewed page origin,
   with a fresh observation after each move. The person can take over at any time. Return control for
