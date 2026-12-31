@@ -8,11 +8,12 @@ const env = {
   TEST_BROWSER_TOKEN: 'y'.repeat(43),
   TEST_BROWSER_ORIGIN: 'https://origin.example',
 };
-const url = 'http://browser-render.internal/test/render';
+const url = 'http://browser-render.internal/isolated/test/render';
+const scope = '9c'.repeat(32);
 const send = (path = url, auth = 'Bearer executor') =>
   new Request(path, {
     method: 'POST',
-    headers: { authorization: auth, 'content-type': 'application/json', cookie: 'private' },
+    headers: { authorization: auth, 'content-type': 'application/json', cookie: 'private', 'x-robota-browser-scope': scope },
     body: '{"html":"checked"}',
   });
 
@@ -49,7 +50,7 @@ it('forwards only the checked document and a distinct relay credential with redi
       'content-type': 'application/json',
     });
     const wire = new Request(target, init);
-    expect(await wire.json()).toEqual({ html: 'checked' });
+    expect(await wire.json()).toEqual({ scope, request: { html: 'checked' } });
     return Response.json({ page: 1 }, { headers: { 'set-cookie': 'hidden' } });
   });
   const result = await toBrowser(send(), ['executor'], managed, relay);
@@ -57,6 +58,23 @@ it('forwards only the checked document and a distinct relay credential with redi
   expect(result.headers.has('set-cookie')).toBe(false);
   expect(await result.json()).toEqual({ page: 1 });
   expect(managed).not.toHaveBeenCalled();
+});
+
+it('bounds the test envelope including the routing value and counts UTF-8 bytes', async () => {
+  const forward = vi.fn(async () => Response.json({}));
+  const relay = testRenderer(env, forward);
+  const prefix = JSON.stringify({ scope, request: { html: '' } });
+  const room = 12 * 1024 * 1024 - Buffer.byteLength(prefix);
+  const filled = 'a'.repeat(room - 3) + '\u20ac';
+  for (const extra of ['', 'x']) {
+    const req = new Request(url, {
+      headers: send().headers,
+      method: 'POST',
+      body: JSON.stringify({ html: filled + extra }),
+    });
+    expect((await toBrowser(req, ['executor'], undefined, relay)).status).toBe(extra ? 502 : 200);
+  }
+  expect(forward).toHaveBeenCalledOnce();
 });
 
 it('fails closed on a missing test host, failed request or redirect without a managed retry', async () => {

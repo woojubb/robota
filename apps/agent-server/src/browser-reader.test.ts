@@ -3,6 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { browserReader, resources } from './browser-reader.js';
 
+vi.mock('node:crypto', async (importOriginal) => {
+  let sequence = 0;
+  return {
+    ...await importOriginal<typeof import('node:crypto')>(),
+    randomBytes: (size: number) => Buffer.alloc(size, ++sequence),
+  };
+});
+
 const url = new URL('https://museum.example/');
 const doc = (body: string, type = 'text/html') =>
   new Response(body, { headers: { 'content-type': type } });
@@ -28,10 +36,11 @@ function setup(
 ) {
   const carrier = vi.fn(async (input: unknown, init: RequestInit) => {
     expect(new Headers(init.headers).has('authorization')).toBe(false);
+    expect(new Headers(init.headers).has('x-robota-browser-scope')).toBe(false);
     return site[String(input)]?.() ?? new Response(null, { status: 404 });
   });
   const render = vi.fn(async (input: unknown, init?: RequestInit) => {
-    expect(String(input)).toBe('http://browser-render.internal' + (host === 'test' ? '/test/render' : '/render'));
+    expect(String(input)).toBe('http://browser-render.internal/isolated' + (host === 'test' ? '/test/render' : '/render'));
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer executor');
     expect(init?.redirect).toBe('error');
     return answer();
@@ -209,6 +218,29 @@ describe('short-lived interactive views', () => {
   const location = url + 'visit';
   const site = { [url.href]: () => doc('Museum'), [location]: () => doc('Visit') };
   const wire = (call: [unknown, RequestInit?]) => JSON.parse(String(call[1]?.body));
+  const scope = (call: [unknown, RequestInit?]) =>
+    new Headers(call[1]?.headers).get('x-robota-browser-scope');
+
+  it.each(['managed', 'test'] as const)('isolates concurrent %s tasks even for identical pages', async (host) => {
+    const { read, render } = setup(site, () => Response.json(visible), undefined, host);
+    const a = await read(url, opts);
+    const b = await read(url, opts);
+    if ('refused' in a || 'refused' in b || !a.interaction || !b.interaction)
+      throw Error('Missing controls');
+    const first = scope(render.mock.calls[0]!);
+    const second = scope(render.mock.calls[1]!);
+    expect(first).toMatch(/^[0-9a-f]{64}$/u);
+    expect(second).toMatch(/^[0-9a-f]{64}$/u);
+    expect(first).not.toEqual(second);
+    expect(JSON.stringify(a)).not.toContain(first);
+    expect(JSON.stringify(b)).not.toContain(second);
+    await b.interaction.release();
+    const next = await a.interaction.click(0, 0, signal);
+    if ('refused' in next || !next.interaction) throw Error('Missing next frame');
+    await next.interaction.release();
+    expect(render.mock.calls.map(scope)).toEqual([first, second, second, first, first]);
+    expect(render.mock.calls.map(wire).every((body) => !('scope' in body))).toBe(true);
+  });
 
   it('pins opening, navigation, control release and failure to the selected test service', async () => {
     const replies = [
@@ -234,8 +266,11 @@ describe('short-lived interactive views', () => {
     await next.interaction.release();
     expect(await read(url, opts)).toEqual({ refused: 'render-unavailable' });
     expect(render.mock.calls.map(([input]) => input)).toEqual(
-      Array(5).fill('http://browser-render.internal/test/render'),
+      Array(5).fill('http://browser-render.internal/isolated/test/render'),
     );
+    const scopes = render.mock.calls.map(scope);
+    expect(scopes.slice(0, 4)).toEqual(Array(4).fill(scopes[0]));
+    expect(scopes[4]).not.toEqual(scopes[0]);
     expect(wire(render.mock.calls[3]!)).toEqual({ release: handle });
   });
 

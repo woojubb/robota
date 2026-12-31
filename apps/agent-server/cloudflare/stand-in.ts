@@ -20,6 +20,7 @@ vi.mock('@cloudflare/containers', () => ({
   getContainer: (
     binding: {
       delivered?: string[];
+      renderStatuses?: number[];
       fail?: string;
       states?: Record<string, string[]>;
     },
@@ -27,6 +28,8 @@ vi.mock('@cloudflare/containers', () => ({
   ) => ({
     fetch: async (req: Request) => {
       binding.delivered?.push(name);
+      if (req.url === 'http://renderer.internal/render' && binding.renderStatuses)
+        return Response.json({}, { status: binding.renderStatuses.shift() ?? 503 });
       if (req.method === 'GET' && new URL(req.url).pathname === '/healthz') {
         if (req.headers.has('authorization')) throw new Error('Unexpected credential');
         return Response.json({ ok: name !== binding.fail });
@@ -43,7 +46,7 @@ vi.mock('@cloudflare/containers', () => ({
   }),
 }));
 
-const { default: worker, PlatformData } = await import('./worker.js');
+const { default: worker, PlatformData, Executor } = await import('./worker.js');
 
 export const OPERATOR = 'operator-token-0123456789';
 
@@ -123,6 +126,8 @@ export function startWorker(
   env.DATA = { idFromName: (name: string) => name, get: () => data };
   return {
     mails,
+    browser: (request: Request) =>
+      Executor.outboundByHost['browser-render.internal']!(request as never, env as never, {} as never),
     /** The bookmarks the data object was asked to restore, and how often it was restarted. */
     restores,
     restarts: () => restarts,

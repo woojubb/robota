@@ -175,7 +175,7 @@ describe('hosted admission', () => {
           expect.objectContaining({
             class_name: 'BrowserRenderer',
             instance_type: { vcpu: 1, memory_mib: 3072, disk_mb: 4000 },
-            max_instances: 1,
+            max_instances: 3,
           }),
         ]),
       );

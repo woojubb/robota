@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { toBrowser } from './browser.js';
 import { startWorker } from './stand-in.js';
 
-const url = 'http://browser-render.internal/render';
+const url = 'http://browser-render.internal/isolated/render';
+const scope = 'a1'.repeat(32);
 const headers = {
   'content-type': 'application/json',
+  'x-robota-browser-scope': scope,
   authorization: 'Bearer current',
   cookie: 'private',
 };
@@ -17,6 +19,33 @@ const send = (to = url, auth = headers.authorization) =>
   });
 
 describe('the private browser route', () => {
+  it('rejects missing, malformed, duplicate and legacy placement before contacting either host', async () => {
+    const render = vi.fn();
+    for (const target of [url, 'http://browser-render.internal/isolated/test/render']) {
+      for (const bad of [null, '', 'a'.repeat(63), 'G'.repeat(64), scope + ', ' + scope]) {
+        const req = send(target);
+        if (bad === null) req.headers.delete('x-robota-browser-scope');
+        else req.headers.set('x-robota-browser-scope', bad);
+        expect((await toBrowser(req, ['current'], render, render)).status).toBe(403);
+      }
+      const legacy = send(target.replace('/isolated/', '/'));
+      expect((await toBrowser(legacy, ['current'], render, render)).status).toBe(403);
+    }
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it('routes independent tasks to distinct managed containers and never retries on exhaustion', async () => {
+    const delivered: string[] = [];
+    const { browser } = startWorker({ BROWSER: { delivered, renderStatuses: [200, 503, 200] } });
+    const other = 'b2'.repeat(32);
+    for (const [value, status] of [[scope, 200], [other, 502], [scope, 200]] as const) {
+      const request = send(url, 'Bearer executor-token-0123456789');
+      request.headers.set('x-robota-browser-scope', value);
+      expect((await browser(request)).status).toBe(status);
+    }
+    expect(delivered).toEqual([`renderer-${scope}`, `renderer-${other}`, `renderer-${scope}`]);
+  });
+
   it('exposes no browser endpoint at the gateway', async () => {
     const { fetch } = startWorker({ BROWSER: {} });
     const answer = await fetch('https://api.example/render', {
