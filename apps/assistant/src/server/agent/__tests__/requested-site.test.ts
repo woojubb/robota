@@ -51,10 +51,12 @@ describe('the requested reading source', () => {
     expect(request.instructions).not.toContain('searches for today are used up');
   });
   it('recognizes bounded retries from the person, never from an earlier model answer', () => {
-    for (const words of [ko.repeat, ko.follow, ko.retrySite, ko.renew, 'Try again']) {
+    for (const words of [ko.repeat, ko.follow, ko.retrySite, ko.renew, ko.thisTime, 'Try again']) {
       expect(ask(words, [ko.named]).request.builtins).toBeUndefined();
       expect(ask(words, [ko.named, 'New topic']).request.web).toBeDefined();
     }
+    expect(ask(ko.again, [ko.named, ko.thisTime]).request.web).toBeUndefined();
+    expect(ask(ko.thisTime).request.web).toBeDefined();
     expect(ask(ko.repeat, [ko.named, ko.repeat, ko.renew, ko.direct], 0).request.instructions).toContain(
       'only a visible result',
     );

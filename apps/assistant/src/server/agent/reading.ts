@@ -10,8 +10,13 @@ import {
 import type { IHistoryEntry, IThread, IWaitingWords } from '../person/ports';
 import { HANGUL } from './sentences';
 
+// Match the whole short reply. A time modifier alone cannot renew a request.
 const RETRY =
-  /^(?:(?:please\s+)?(?:try (?:it )?again|retry|what about (?:my )?love(?: life)?)|(?:\uadf8\ub7fc\s*)?(?:\uc560\uc815\uc6b4|\uc5f0\uc560\uc6b4)(?:\uc740|\ub3c4|\ub9cc)?|(?:\ub124\uc774\ubc84\uc5d0\uc11c\s*)?(?:\ub2e4\uc2dc|\ud55c\s*\ubc88\s*\ub354)\s*(?:\ub124\uc774\ubc84\uc5d0\uc11c\s*)?(?:\uc2dc\ub3c4|\uac80\uc0c9)?\s*(?:\ud574\s*(?:\uc918|\ubd10|\uc8fc\uc138\uc694|\ubd10\uc918))?)[.!?]*$/iu;
+  /^(?:(?:\uadf8\ub7fc|\uadf8\ub7ec\uba74),?)?(?:(?:\uc774\ubc88\uc5d4|\uc774\ubc88\uc5d0\ub294|\uc9c0\uae08\uc740?|\uc774\uc81c\ub294?),?)?(?:\ub124\uc774\ubc84\uc5d0\uc11c)?(?:\uc7ac\uc2dc\ub3c4|(?:\ub2e4\uc2dc(?:\ud55c\ubc88\ub9cc?(?:\ub354)?)?|\ud55c\ubc88\ub9cc?\ub354)(?:\ub124\uc774\ubc84\uc5d0\uc11c)?(?:\uc2dc\ub3c4|\uac80\uc0c9|\ud655\uc778)?)(?:\uc880)?(?:\ud574(?:\uc918\uc694?|\ubd10(?:\uc918\uc694?)?|\uc8fc\uc138\uc694|\uc904\ub798\uc694?|\uc8fc\uc2e4\ub798\uc694?)?)?$/u;
+const TRY_AGAIN =
+  /^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:try\s+(?:it\s+)?again|retry)(?:\s+(?:now|please))?$/iu;
+const FOCUS =
+  /^(?:what about (?:my )?love(?: life)?|(?:\uadf8\ub7fc\s*)?(?:\uc560\uc815\uc6b4|\uc5f0\uc560\uc6b4)(?:\uc740|\ub3c4|\ub9cc)?)$/iu;
 
 const CHECK_AGAIN =
   /^(?:\ub124\uc774\ubc84(?:\uc5d0\uc11c|\ub85c)?\s*(?:\uc9c1\uc811\s*)?(?:\ud655\uc778|\uac80\uc0c9)\s*\ud574\s*(?:\uc918|\uc8fc\uc138\uc694|\ubd10|\ubd10\uc918)|(?:please\s+)?(?:check|search|try)\s+(?:it\s+)?(?:on\s+)?naver(?:\s+(?:directly|again))?)[.!?]*$/iu;
@@ -56,9 +61,16 @@ function singleTask(text: string): boolean {
   );
 }
 
-function retry(text: string): boolean {
-  const words = text.trim().normalize('NFC');
-  return RETRY.test(words) || CHECK_AGAIN.test(words) || DELEGATE.test(words);
+function continuation(text: string) {
+  const words = text
+    .trim()
+    .normalize('NFC')
+    .replace(/[.!?。！？]+$/u, '')
+    .trimEnd();
+  if (RETRY.test(words.replace(/\s+/gu, '')) || TRY_AGAIN.test(words) || CHECK_AGAIN.test(words))
+    return 'retry';
+  if (DELEGATE.test(words) || FOCUS.test(words)) return 'follow';
+  return undefined;
 }
 
 type TSource = 'local' | 'lookup' | 'handoff' | 'previous' | 'passage' | 'clarify';
@@ -70,21 +82,46 @@ function source(text: string) {
 const language = (text: string): 'ko' | 'en' => (HANGUL.test(text) ? 'ko' : 'en');
 const recent = (at: number, now: number) => at <= now && now - at < READING_CONTEXT_MS;
 
-/** A short chain may update the section and replace a date. Only a person's own request
- * establishes the source, even if a previous answer claimed a visit or a refusal. */
-function priorReading(input: string, history: readonly IHistoryEntry[], now: number) {
-  let focus = readingFocus(input);
-  const dates: { pos: number; date: string | null }[] = [];
-  for (const entry of history.slice().reverse()) {
+/** Walk back only through recognized replies, then replay renewals in conversation order.
+ * A retry after expiry renews the public topic. It cannot extend the old date window. */
+function priorReading(input: IHistoryEntry, history: readonly IHistoryEntry[], now: number) {
+  let focus = readingFocus(input.text);
+  const dates: { pos: number; at: number; date: string | null }[] = [];
+  const retries: IHistoryEntry[] = [];
+  for (const entry of [...history, input].reverse()) {
     if (entry.role !== 'user') continue;
-    if (!recent(entry.at, now)) break;
+    if (entry.at > now) return;
     const date = readingDateInput(entry.text);
     if (entry.pos !== undefined && date !== undefined) {
-      dates.push({ pos: entry.pos, date });
+      dates.push({ pos: entry.pos, at: entry.at, date });
       continue;
     }
     if (readingFocus(entry.text) === 'love') focus = 'love';
-    if (!retry(entry.text)) return { source: source(entry.text), focus, text: entry.text, dates };
+    const reply = continuation(entry.text);
+    if (reply === 'retry') retries.push(entry);
+    if (reply) continue;
+
+    const intent = source(entry.text);
+    const guided = intent === 'handoff' && singleTask(entry.text);
+    let start = entry;
+    if (guided) {
+      for (const attempt of retries.reverse()) {
+        if (attempt.at - start.at >= READING_CONTEXT_MS) start = attempt;
+      }
+    }
+    if (!recent(start.at, now)) return;
+    const [latest] = dates;
+    return {
+      source: intent,
+      guided,
+      focus,
+      text: entry.text,
+      dates,
+      latest:
+        latest && start.pos !== undefined && latest.pos > start.pos && latest.at >= start.at
+          ? latest
+          : undefined,
+    };
   }
   return undefined;
 }
@@ -93,9 +130,15 @@ function priorReading(input: string, history: readonly IHistoryEntry[], now: num
 export function guidedReading(input: IWaitingWords, thread: Pick<IThread, 'history'>, now: number) {
   const { text, pos, at } = input;
   if (readingIntent(text) === 'handoff' && singleTask(text))
-    return { focus: readingFocus(text), locale: language(text), dates: [], datePos: undefined };
+    return {
+      focus: readingFocus(text),
+      locale: language(text),
+      dates: [],
+      hasDate: false,
+      datePos: undefined,
+    };
   const date = readingDateInput(text);
-  if ((date === undefined && !retry(text)) || !recent(at, now)) return;
+  if ((date === undefined && !continuation(text)) || !recent(at, now)) return;
   // A clipped prior question could hide a second task or a change of mind.
   const history = thread.history({
     entries: 40,
@@ -103,12 +146,11 @@ export function guidedReading(input: IWaitingWords, thread: Pick<IThread, 'histo
     eachChars: LIMITS.messageChars,
     readingBefore: pos,
   });
-  const prior = priorReading(text, history, now);
-  if (prior?.source !== 'handoff' || !singleTask(prior.text)) return;
+  const prior = priorReading({ ...input, role: 'user' }, history, now);
+  if (!prior?.guided) return;
   // A numeric date has no language of its own.
   const locale = language(date !== undefined && !/\p{L}/u.test(text) ? prior.text : text);
-  const dates = date !== undefined ? [{ pos, date }, ...prior.dates] : prior.dates;
-  const [latest] = dates;
+  const { dates, latest } = prior;
   // A correction replaces the prior date even if only manual entry is possible.
   const datePos =
     latest?.date &&
@@ -116,7 +158,13 @@ export function guidedReading(input: IWaitingWords, thread: Pick<IThread, 'histo
     latest.date <= new Date(now).toISOString().slice(0, 10)
       ? latest.pos
       : undefined;
-  return { focus: prior.focus, locale, dates: dates.map((one) => one.pos), datePos };
+  return {
+    focus: prior.focus,
+    locale,
+    dates: dates.map((one) => one.pos),
+    hasDate: !!latest,
+    datePos,
+  };
 }
 
 export function readingSource(
@@ -124,8 +172,8 @@ export function readingSource(
   history: readonly IHistoryEntry[],
   now: number,
 ): TSource {
-  if (retry(input)) {
-    const intent = priorReading(input, history, now)?.source;
+  if (continuation(input)) {
+    const intent = priorReading({ text: input, at: now, role: 'user' }, history, now)?.source;
     if (intent === 'handoff') return 'previous';
     if (intent === 'passage') return 'passage';
     if (intent === 'lookup') return 'clarify';

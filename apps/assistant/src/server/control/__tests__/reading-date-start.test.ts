@@ -10,7 +10,7 @@ const control = '55278b66-8e58-4b9a-a124-b986b02f5620';
 const second = '55278b66-8e58-4b9a-a124-b986b02f5621';
 const route = 'POST /remote-browser';
 
-async function setup() {
+async function setup(dateDelayMs = 0) {
   const current = vi.fn(async () => true);
   const browser = {
     acquire: vi.fn(async () => 'tab'),
@@ -36,6 +36,7 @@ async function setup() {
     await s.calm();
   };
   await send('message-1', ko.check);
+  s.world.now += dateDelayMs;
   await send('message-2', ko.date);
   await send('message-3', ko.delegate);
   const { items } = (await s.request<IStart>('GET /start')).body;
@@ -67,6 +68,33 @@ it('fills a reviewed date exactly once with no extra model or search and no date
   s.restart();
   expect((await open()).body).toEqual({ status: 'closed' });
   expect(browser.fillReadingDate).toHaveBeenCalledTimes(1);
+});
+
+it('renews only the public topic when a retry follows an expired request and a recent date', async () => {
+  const minute = 60_000;
+  const { s, browser, open, send, start, datePos } = await setup(21 * minute);
+  const items = async () => (await s.request<IStart>('GET /start')).body.items;
+  expect((await items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'daily', datePos }]);
+  s.world.now += 10 * minute;
+  await send('message-4', ko.thisTime);
+  expect((await items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'daily' }]);
+  expect((await open()).body).toEqual({ status: 'closed' });
+
+  await send('message-5', '1999-12-01');
+  const renewed = await items();
+  const offer = renewed.at(-1)!;
+  expect(offer.cards).toEqual([{ kind: 'reading', focus: 'daily', datePos: renewed.at(-2)?.pos }]);
+  expect(s.world.reserved).toEqual([]);
+  expect(browser.acquire).not.toHaveBeenCalled();
+  const next = { ...start, control: second, readingAt: offer.pos, readingId: offer.id };
+  expect((await open(next)).body).toMatchObject({ status: 'open', prefill: 'filled' });
+  expect((await open(next)).body).toEqual({ status: 'closed' });
+  expect(browser.fillReadingDate).toHaveBeenCalledExactlyOnceWith(
+    'tab',
+    '1999-12-01',
+    expect.any(Function),
+    expect.any(Function),
+  );
 });
 
 it('retains ordinary manual tabs and refuses raw values, redirected targets and guessed references', async () => {
