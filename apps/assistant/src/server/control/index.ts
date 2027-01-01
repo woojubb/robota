@@ -1,8 +1,9 @@
 /** A person alone can start a private tab. Only its opaque shutdown reference is durable. */
-import { numberOf, textOf, within } from '@robota-sdk/service-kit';
+import { dayOf, numberOf, textOf, within } from '@robota-sdk/service-kit';
 
 import {
   REMOTE_MS,
+  REMOTE_STARTS_PER_DAY,
   UUID,
   readingSelection,
   remoteAddress,
@@ -15,7 +16,6 @@ import { refuse, type IFeature, type IRouteInput } from '../person/feature';
 import type { IHost, IThread } from '../person/ports';
 import { createScreen, screenAction } from './screen';
 
-const DAY_LIMIT = 3;
 const RETRY_MS = 10_000;
 const CLOSE_MS = 6_000;
 // Keep stop-before-start markers for the lifetime of the login. A full list denies new
@@ -172,13 +172,19 @@ export function createControl(core: ICore, host: IHost, birthFor: IThread['readi
       const access = webReviewed ? await reviewedNetwork() : 'origin';
       if (!current()) return { status: 'closed' };
       if (!access) return { status: 'unavailable' };
-      if (!core.change(() => core.takeToday('remoteBrowsers', DAY_LIMIT)))
-        return { status: 'limit' };
-      if (!(await host.service.take('remoteBrowsers'))) return { status: 'limit' };
+      // The held row serializes starts for this person while the directory reserves capacity.
+      // A shared denial must not debit the person. Never spend yesterday's grant after midnight.
+      const day = dayOf(core.now());
+      if (core.today('remoteBrowsers') >= REMOTE_STARTS_PER_DAY)
+        return { status: 'limit', scope: 'person' };
+      if (!(await host.service.take('remoteBrowsers')))
+        return { status: 'limit', scope: 'service' };
       if (!current() || !(await host.sessionCurrent(key.session)) || !current())
         return { status: 'closed' };
-      // Reserve synchronously before any external call. A cancellation while acquiring
-      // holds the row until even a late provider id can be registered and closed.
+      if (dayOf(core.now()) !== day) return { status: 'unavailable' };
+      // Count the attempt before acquisition because a lost reply may still leave a running tab.
+      if (!core.change(() => core.takeToday('remoteBrowsers', REMOTE_STARTS_PER_DAY)))
+        return { status: 'limit', scope: 'person' };
       const id = await browser.acquire(url, access);
       if (!owns(key)) {
         // The object was replaced while acquiring. No viewer was ever created.

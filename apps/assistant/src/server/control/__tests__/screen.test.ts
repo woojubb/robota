@@ -229,8 +229,10 @@ it('does not reissue after failed inference, ambiguous dispatch, or changed pixe
   expect(JSON.stringify(s.world.logs)).not.toContain(capture.jpeg);
 });
 
-it('counts three model requests per lease and six per person per day across restarts', async () => {
+it('counts three model requests per lease and twelve per person per day across restarts', async () => {
   const { s, start, take, send } = setup();
+  for (let i = 0; i < 6; i++) expect(s.core.takeToday('remoteScreenRequests', 6)).toBe(true);
+  s.restart();
   await start();
   for (const key of [control, other]) {
     for (let i = 0; i < 4; i++) {
@@ -248,7 +250,7 @@ it('counts three model requests per lease and six per person per day across rest
     status: 'limit',
   });
   expect(ask).toHaveBeenCalledTimes(6);
-  expect(s.core.today('remoteScreenRequests')).toBe(6);
+  expect(s.core.today('remoteScreenRequests')).toBe(12);
 });
 
 const sessionThree = '55278b66-8e58-4b9a-a124-b986b02f5622';

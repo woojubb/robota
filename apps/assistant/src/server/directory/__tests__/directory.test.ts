@@ -234,7 +234,7 @@ describe('the budget of the day', () => {
     const taken = (what: Parameters<typeof directory.take>[0]) =>
       Array.from({ length: 600 }, () => directory.take(what)).filter(Boolean).length;
     expect(taken('temporarySearches')).toBe(20);
-    expect(taken('remoteBrowsers')).toBe(5);
+    expect(taken('remoteBrowsers')).toBe(40);
     expect([taken('letters'), taken('mails')]).toEqual([100, 500]);
   });
 });
