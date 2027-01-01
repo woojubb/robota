@@ -16,7 +16,7 @@ const RETRY =
 const TRY_AGAIN =
   /^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:try\s+(?:it\s+)?again|retry)(?:\s+(?:now|please))?$/iu;
 const FOCUS =
-  /^(?:what about (?:my )?love(?: life)?|(?:\uadf8\ub7fc\s*)?(?:\uc560\uc815\uc6b4|\uc5f0\uc560\uc6b4)(?:\uc740|\ub3c4|\ub9cc)?)$/iu;
+  /^(?:(?:please\s+)?what about (?:my )?love(?: life)?|(?:\uadf8\ub7fc\s*)?(?:\uc560\uc815\uc6b4|\uc5f0\uc560\uc6b4)(?:\uc740|\ub3c4|\ub9cc)?)$/iu;
 
 const CHECK_AGAIN =
   /^(?:\ub124\uc774\ubc84(?:\uc5d0\uc11c|\ub85c)?\s*(?:\uc9c1\uc811\s*)?(?:\ud655\uc778|\uac80\uc0c9)\s*\ud574\s*(?:\uc918|\uc8fc\uc138\uc694|\ubd10|\ubd10\uc918)|(?:please\s+)?(?:check|search|try)\s+(?:it\s+)?(?:on\s+)?naver(?:\s+(?:directly|again))?)[.!?]*$/iu;
@@ -109,16 +109,23 @@ function priorReading(input: IHistoryEntry, history: readonly IHistoryEntry[], n
         if (attempt.at - start.at >= READING_CONTEXT_MS) start = attempt;
       }
     }
-    if (!recent(start.at, now)) return;
     const [latest] = dates;
+    // An offline reply can arrive after the offer expired. Keep it out of model input.
+    const expired = !recent(start.at, now);
+    if (expired && !(guided && latest && latest.pos === input.pos)) return;
     return {
       source: intent,
       guided,
+      expired,
       focus,
       text: entry.text,
       dates,
       latest:
-        latest && start.pos !== undefined && latest.pos > start.pos && latest.at >= start.at
+        !expired &&
+        latest &&
+        start.pos !== undefined &&
+        latest.pos > start.pos &&
+        latest.at >= start.at
           ? latest
           : undefined,
     };
@@ -134,11 +141,11 @@ export function guidedReading(input: IWaitingWords, thread: Pick<IThread, 'histo
       focus: readingFocus(text),
       locale: language(text),
       dates: [],
-      hasDate: false,
+      intro: 'openReading' as const,
       datePos: undefined,
     };
   const date = readingDateInput(text);
-  if ((date === undefined && !continuation(text)) || !recent(at, now)) return;
+  if (date === undefined && (!continuation(text) || !recent(at, now))) return;
   // A clipped prior question could hide a second task or a change of mind.
   const history = thread.history({
     entries: 40,
@@ -162,9 +169,15 @@ export function guidedReading(input: IWaitingWords, thread: Pick<IThread, 'histo
     focus: prior.focus,
     locale,
     dates: dates.map((one) => one.pos),
-    hasDate: !!latest,
+    intro: prior.expired
+      ? 'expiredReading'
+      : datePos
+        ? 'selectDate'
+        : latest
+          ? 'checkDate'
+          : 'openReading',
     datePos,
-  };
+  } as const;
 }
 
 export function readingSource(

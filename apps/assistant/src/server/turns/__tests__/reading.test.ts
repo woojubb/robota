@@ -109,10 +109,29 @@ describe('a person requesting a reading from a specific site', () => {
     const at = t.s.world.now;
     await t.later(2 * 3_600_000);
     await t.say(ko.thisTime);
-    t.s.ports.thread.add({ who: 'person', cause: 'said', text: ko.date, turn: 'delayed', at });
+    const body = { id: 'delayed-date', at: new Date(at).toISOString(), text: ko.date };
+    expect((await t.s.request('POST /messages', { body })).status).toBe(200);
+    await t.s.calm();
+    expect(t.seen.composed).toEqual([]);
+    expect(t.s.ports.thread.find(['2000'], 10)).toEqual([]);
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
     await t.say(ko.again);
     expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
     expect(t.s.ports.thread.find(['2000'], 10)).toEqual([]);
+  });
+
+  it('keeps a date sent after timeout private and explains how to resume before sharing', async () => {
+    const t = talk();
+    await t.say('Open Naver for my daily fortune');
+    await t.later(31 * 60_000);
+    await t.say('2000-02-29');
+    const reply = (await t.items()).at(-1);
+    expect(reply?.cards).toEqual([{ kind: 'reading', focus: 'daily' }]);
+    expect(reply?.text).toContain('try again');
+    expect(t.seen.composed).toEqual([]);
+    expect(t.s.ports.thread.find(['2000'], 10)).toEqual([]);
+    await t.say('Try again');
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'daily' }]);
   });
 
   it('does not prolong a date offer by repeatedly retrying before expiry', async () => {
@@ -312,11 +331,13 @@ describe('a person requesting a reading from a specific site', () => {
       ko.retryPolite,
       ko.retryNow,
       'Could you try again?',
+      'Please what about my love life?',
+      ko.again,
     ]) {
       await t.say(words);
       const reply = (await t.items()).at(-1);
       expect(reply?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
-      expect(reply?.text).toContain(/try again/iu.test(words) ? 'love' : ko.love);
+      expect(reply?.text).toContain(/try again|love life/iu.test(words) ? 'love' : ko.love);
       expect(reply?.text).not.toMatch(/https:|copy|paste/iu);
     }
     expect(t.seen.calls).toEqual([]);

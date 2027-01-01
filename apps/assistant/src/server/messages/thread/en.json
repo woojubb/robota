@@ -14,6 +14,7 @@
     "i am looking"
   ],
   "plain": {
+    "expiredReading": "The 30-minute window has closed. I won’t enter this date on Naver. Enter it below yourself, or say “try again” and send a new date.",
     "openReading": "Reply with just your birth date (YYYY-MM-DD) and I can select it on Naver for you. To keep it out of chat, open Naver below and fill in the form yourself.",
     "checkDate": "I couldn't verify the date. Send it as YYYY-MM-DD or open Naver below and enter it yourself.",
     "selectDate": "Check the date below. Tap Select to have me enter it on Naver, then choose your gender and view the result there.",
