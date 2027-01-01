@@ -8,63 +8,92 @@
   text-align: start;
   color: var(--ink);
 }
-.dialog:has(> .remote-live) {
-  width: min(84rem, calc(100vw - 1rem));
-  max-height: calc(100dvh - 1rem);
-  padding: clamp(0.625rem, 2vw, 1.25rem);
+.pd-dialog.dialog:has(> .remote-live) {
+  --edge: clamp(0.5rem, 1.5vmin, 1.25rem);
+  width: min(116rem, 100vw - 2 * var(--edge));
+  height: min(72rem, 100dvh - 2 * var(--edge));
+  max-width: 100vw;
+  max-height: 100dvh;
+  padding: 0;
+  overflow: hidden;
 }
-.dialog[open]:has(> .remote-live) {
-  display: flex;
-  flex-direction: column;
-  height: min(70rem, calc(100dvh - 1rem));
+.pd-dialog.dialog:has(> .remote-live) > h2 {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }
 .remote-live {
-  /* A change in the viewer size can invalidate a verified screen. Reserve the
-     same space for task controls, progress, handover and the answer. */
-  --task-height: 12rem;
-  position: relative;
+  /* The frame and its input coordinates must stay put as the controls change. */
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, var(--task-height)) minmax(8rem, 1fr);
-  gap: 0.625rem;
-  flex: 1;
-  min-height: 0;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(18.5rem, 23vw, 23rem);
+  height: 100%;
+  font: 400 var(--text-small)/1.55 var(--sans);
+  background: var(--surface);
 }
-.remote-live p {
-  color: var(--ink-soft);
-  font-size: var(--text-small);
-}
-.remote-toolbar {
+.remote-toolbar,
+.remote-origin,
+.remote-toolbar [role='timer'],
+.remote-help h3 {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 0.625rem;
 }
+.remote-toolbar {
+  grid-column: 1 / -1;
+  padding: 0.75rem 1.125rem;
+  border-bottom: 1px solid var(--rule);
+}
+.remote-toolbar > .icon {
+  color: var(--pd-link);
+  width: 1.375rem;
+  height: 1.375rem;
+}
+.remote-toolbar strong {
+  font-size: var(--text-body);
+}
 .remote-origin {
-  flex: 1 1 13rem;
+  flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0.125rem 0.5rem;
-  text-align: left;
-  overflow-wrap: anywhere;
+  margin-inline-start: 0.5rem;
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--rule);
+  font-size: var(--text-note);
+  color: var(--ink-soft);
 }
 .remote-origin span {
-  color: var(--ink-soft);
-  font-size: var(--text-note);
+  flex: none;
+}
+.remote-origin bdi {
+  color: var(--ink);
+  font-size: var(--text-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .remote-toolbar [role='timer'] {
-  font: var(--text-small) var(--pd-mono);
+  gap: 0.375rem;
+  padding: 0.375rem 0.625rem;
+  font: 550 var(--text-small) var(--pd-mono);
   font-variant-numeric: tabular-nums;
+  background: var(--sunk);
+  border-radius: var(--radius);
+}
+.remote-toolbar [data-ending] {
+  color: var(--now);
+  background: var(--now-tint);
+}
+.remote-toolbar :is(span, button) .icon {
+  width: 1rem;
+  height: 1rem;
 }
 .remote-live iframe {
-  grid-area: 3 / 1;
+  grid-area: 2 / 1;
   display: block;
   width: 100%;
   height: 100%;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
+  border: 0;
   background: var(--sunk);
 }
 .remote-live iframe[inert] {
@@ -75,49 +104,78 @@
 }
 .remote-live:has(iframe[inert]:not([data-following])) .remote-help {
   grid-area: 2 / 1 / -1 / -1;
+  border: 0;
 }
 .remote-help {
+  grid-area: 2 / 2;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  overflow: auto;
-  gap: 0.75rem;
+  gap: 1.125rem;
   min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(1rem, 1.7vw, 1.75rem);
+  border-inline-start: 1px solid var(--rule);
+  outline-offset: -3px;
 }
-.remote-help-actions {
+.remote-help h3 {
+  font-size: var(--text-heading);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.remote-help-actions,
+.remote-task,
+.remote-share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.remote-review-actions {
   display: flex;
+  align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
-  align-items: center;
 }
-.remote-help-actions > :first-child {
-  flex: 1 1 16rem;
+@media (min-width: 600px) {
+  .remote-help:has(.remote-review-actions) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+.remote-share {
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+}
+.remote-share p,
+.remote-task p {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+.remote-help .astryx-button {
+  width: 100%;
+  min-height: 2.75rem;
+}
+.remote-help .astryx-button .icon {
+  width: 1.125rem;
+  height: 1.125rem;
 }
 .remote-help [role='alert'] {
   color: var(--danger);
 }
-.remote-task {
-  display: flex;
-  align-items: end;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-.remote-task .pd-field {
-  flex: 1 1 20rem;
-  min-width: 0;
-}
 .remote-report {
   display: grid;
-  gap: 0.25rem;
+  gap: 0.5rem;
   min-width: 0;
-  font-size: var(--text-small);
   overflow-wrap: anywhere;
 }
+.remote-help .reading-answer,
 .remote-report bdi {
-  max-height: 4rem;
-  overflow: auto;
+  line-height: 1.7;
   white-space: pre-wrap;
 }
 .remote-review-layout {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(18rem, 23rem);
   gap: 1rem;
@@ -142,18 +200,24 @@
 .remote-instructions bdi {
   white-space: pre-wrap;
 }
-@media (max-width: 800px) {
-  .remote-live {
-    --task-height: 18rem;
-  }
-  .remote-help-actions {
+@media (max-width: 880px) {
+  .remote-toolbar {
+    padding: 0.5rem 0.75rem;
     gap: 0.5rem;
   }
-  .remote-help-actions > :first-child {
-    flex-basis: 10rem;
+  .remote-toolbar strong {
+    display: none;
   }
-  .remote-toolbar [role='timer'] {
-    margin-inline-end: auto;
+  .remote-origin {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    line-height: 1.35;
+  }
+  .remote-origin bdi {
+    display: block;
+    font-size: var(--text-note);
   }
   .remote-review-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -162,27 +226,42 @@
     max-height: min(34dvh, 20rem);
   }
 }
-@media (max-height: 650px) {
-  .remote-report bdi {
-    max-height: 8dvh;
+@media (max-width: 880px) and (min-height: 501px), (max-width: 539px) {
+  .pd-dialog.dialog:has(> .remote-live) {
+    --edge: 0px;
+    border: 0;
+    border-radius: 0;
   }
-  .remote-live,
+  .remote-live {
+    grid-template: auto minmax(0, 1fr) min(44dvh, 21rem) / minmax(0, 1fr);
+    padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  }
   .remote-help {
-    gap: 0.375rem;
+    grid-area: 3 / 1;
+    border-inline-start: 0;
+    border-top: 1px solid var(--rule);
+    gap: 0.75rem;
+  }
+  .remote-share {
+    padding-top: 0.75rem;
   }
 }
 @media (max-height: 500px) and (min-width: 540px) {
-  .dialog:has(> .remote-live) h2 {
-    margin-bottom: 0;
-  }
   .remote-live {
-    grid-template: auto minmax(0, 1fr) / minmax(20rem, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) max(15.5rem, 40%);
   }
-  .remote-toolbar {
-    grid-column: 1 / -1;
+}
+@media (max-width: 460px) {
+  .remote-toolbar > .icon,
+  .remote-toolbar button .icon {
+    display: none;
   }
-  .remote-live iframe {
-    grid-area: 2 / 2;
+  .remote-origin bdi {
+    text-overflow: clip;
+    overflow-x: auto;
+  }
+  .remote-toolbar .pd-action {
+    padding-inline: 0.625rem;
   }
 }
 .reading-launch,
@@ -206,14 +285,31 @@
 .reading-answer bdi {
   white-space: pre-wrap;
 }
-.remote-reading {
-  gap: 0.375rem;
+
+@media (max-width: 380px) {
+  .remote-origin bdi {
+    white-space: normal;
+    word-break: break-all;
+    max-height: 2.7em;
+  }
+  .remote-toolbar [role='timer'] .icon {
+    display: none;
+  }
+  .remote-live {
+    grid-template-rows: auto minmax(0, 1fr) min(50dvh, 20rem);
+  }
 }
-.remote-live:has(.remote-reading) {
-  --task-height: min(13rem, 35dvh);
-}
-@media (max-width: 540px) {
-  .remote-live:has(.remote-reading) {
-    --task-height: min(15rem, 39dvh);
+@media (max-height: 460px), (max-width: 380px) {
+  .remote-help {
+    padding: 0.75rem;
+    gap: 0.625rem;
+  }
+  .remote-task,
+  .remote-share {
+    gap: 0.5rem;
+  }
+  .remote-task p,
+  .remote-share p {
+    font-size: var(--text-note);
   }
 }

@@ -442,7 +442,15 @@ it.each(LOCALES)(
     const tab = frame();
     if (!tab) throw new Error('No live tab');
     const label = focus === 'love' ? labels.readLove : labels.readDaily;
-    expect(button(label).hasAttribute('disabled')).toBe(true);
+    const heading = focus === 'love' ? labels.loveTitle : labels.dailyTitle;
+    const panel = within(screen.getByRole('region', { name: heading }));
+    expect(panel.getByRole('button', { name: label, description: labels.readingShare })).toBe(
+      button(label),
+    );
+    expect(screen.getByRole('timer', { name: labels.remaining }).textContent).toBe('0:12');
+    expect(button(label).getAttribute('aria-disabled')).toBe('true');
+    await click(label);
+    expect(calls).toHaveLength(1);
     fireEvent.load(tab);
     fireEvent.load(tab);
     expect(calls).toHaveLength(1);
@@ -458,7 +466,9 @@ it.each(LOCALES)(
       ticket: expect.stringMatching(UUID),
     });
     expect(frame()).toBe(tab);
-    expect(within(screen.getByRole('dialog')).getByText(seen.text)).toBeTruthy();
+    expect(panel.getByText(seen.text)).toBeTruthy();
+    expect(panel.getByText(labels.readingShare)).toBeTruthy();
+    expect(panel.queryByText(labels.dateManual)).toBeNull();
     await click(labels.end);
     expect(frame()).toBeNull();
     expect(calls[2]?.body).toEqual({ action: 'stop', control: first.control });
@@ -559,7 +569,9 @@ it('does not replay or display an interpretation after the viewer closes', async
   if (!tab) throw new Error('No live tab');
   fireEvent.load(tab);
   await click(t.remote.readLove);
-  expect(button(t.remote.readLove).hasAttribute('disabled')).toBe(true);
+  expect(button(t.remote.readLove).getAttribute('aria-disabled')).toBe('true');
+  await click(t.remote.readLove);
+  expect(calls).toHaveLength(2);
   expect(tab.hasAttribute('inert')).toBe(true);
   await click(t.remote.end);
   await click(t.remote.readingStart);
@@ -597,7 +609,7 @@ it('locks input on a lost reply and ignores an interpretation that arrives after
   expect(screen.getByRole('alert').textContent).toBe(t.help.captureUncertain);
   expect(screen.queryByText(seen.text)).toBeNull();
   expect(tab.hasAttribute('inert')).toBe(true);
-  expect(button(t.remote.readDaily).hasAttribute('disabled')).toBe(true);
+  expect(button(t.remote.readDaily).getAttribute('aria-disabled')).toBe('true');
   await click(t.remote.end);
   expect(calls).toHaveLength(3);
 });

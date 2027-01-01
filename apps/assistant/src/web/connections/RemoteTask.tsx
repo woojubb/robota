@@ -1,12 +1,13 @@
 /** A task stays in this viewer. Only a fresh progress ticket can trigger another screen check. */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Action } from '@robota-sdk/product-design';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
 import { UUID } from '../../shared/remote-browser';
 import { useDesk } from '../app/desk';
 import { useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
-import { Button, TextField } from '../ui';
+import { Button, Icon, TextField } from '../ui';
 
 interface ITask {
   control: string;
@@ -32,6 +33,7 @@ export function RemoteTask({ control, expires, loading, lock, children }: ITask)
   const { call } = useDesk();
   const labels = useWords(words);
   const t = labels.task;
+  const notice = useId();
   const [goal, write] = useState('');
   const [report, show] = useState<TReport>();
   const current = useRef<IRun>(undefined);
@@ -146,13 +148,6 @@ export function RemoteTask({ control, expires, loading, lock, children }: ITask)
     <>
       {report ? (
         <div className="remote-help-actions">
-          <div
-            className="remote-report"
-            role={report.status === 'interrupted' ? 'alert' : 'status'}
-          >
-            <strong>{report.status === 'limit' ? labels.help.limit : t[report.status]}</strong>
-            {report.text ? <bdi>{report.text}</bdi> : null}
-          </div>
           {working ? (
             <Button
               kind="main"
@@ -164,27 +159,38 @@ export function RemoteTask({ control, expires, loading, lock, children }: ITask)
               {t.takeOver}
             </Button>
           ) : null}
+          <div
+            className="remote-report"
+            role={report.status === 'interrupted' ? 'alert' : 'status'}
+          >
+            <strong>{report.status === 'limit' ? labels.help.limit : t[report.status]}</strong>
+            {report.text ? <bdi>{report.text}</bdi> : null}
+          </div>
         </div>
       ) : null}
       {!working && (
-        <>
-          <div className="remote-task">
-            <TextField
-              label={t.goal}
-              placeholder={t.example}
-              value={goal}
-              maxLength={500}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => write(event.currentTarget.value)}
-            />
-            <Button kind="main" disabled={!instruction || loading} onClick={start}>
-              {resume ? t.resume : t.start}
-            </Button>
-            {children}
-          </div>
-          <p>{loading ? labels.remote.loading : t.notice}</p>
-        </>
+        <div className="remote-task">
+          <TextField
+            label={t.goal}
+            placeholder={t.example}
+            value={goal}
+            maxLength={500}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => write(event.currentTarget.value)}
+          />
+          <p id={notice}>{loading ? labels.remote.loading : t.notice}</p>
+          <Action
+            variant="primary"
+            size="lg"
+            label={resume ? t.resume : t.start}
+            icon={<Icon name="send" />}
+            aria-describedby={notice}
+            isDisabled={!instruction || loading}
+            onClick={start}
+          />
+          {children}
+        </div>
       )}
     </>
   );
