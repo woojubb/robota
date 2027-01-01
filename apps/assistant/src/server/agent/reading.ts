@@ -3,7 +3,7 @@ import { siteRequest } from '@robota-sdk/agent-platform-robota/contract';
 import { LIMITS } from '../../shared/contract';
 import {
   READING_CONTEXT_MS,
-  readingDateInput,
+  readingBirthInput,
   readingFocus,
   readingIntent,
 } from '../../shared/requested-site';
@@ -91,9 +91,11 @@ function priorReading(input: IHistoryEntry, history: readonly IHistoryEntry[], n
   for (const entry of [...history, input].reverse()) {
     if (entry.role !== 'user') continue;
     if (entry.at > now) return;
-    const date = readingDateInput(entry.text);
+    const date = readingBirthInput(entry.text);
     if (entry.pos !== undefined && date !== undefined) {
-      dates.push({ pos: entry.pos, at: entry.at, date });
+      dates.push({ pos: entry.pos, at: entry.at, date: date?.date ?? null });
+      // A newly supplied full birth reply can start its own review after the old offer expired.
+      if (date?.slot !== undefined) retries.push(entry);
       continue;
     }
     if (readingFocus(entry.text) === 'love') focus = 'love';
@@ -124,7 +126,7 @@ function priorReading(input: IHistoryEntry, history: readonly IHistoryEntry[], n
         !expired &&
         latest &&
         start.pos !== undefined &&
-        latest.pos > start.pos &&
+        latest.pos >= start.pos &&
         latest.at >= start.at
           ? latest
           : undefined,
@@ -144,7 +146,7 @@ export function guidedReading(input: IWaitingWords, thread: Pick<IThread, 'histo
       intro: 'openReading' as const,
       datePos: undefined,
     };
-  const date = readingDateInput(text);
+  const date = readingBirthInput(text);
   if (date === undefined && (!continuation(text) || !recent(at, now))) return;
   // A clipped prior question could hide a second task or a change of mind.
   const history = thread.history({

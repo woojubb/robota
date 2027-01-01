@@ -2,7 +2,7 @@
 import { cut, numberOf, textOf, type TRow } from '@robota-sdk/service-kit';
 
 import { LIMITS, type IChanges, type IItem } from '../../shared/contract';
-import { readingDate, READING_CONTEXT_MS } from '../../shared/requested-site';
+import { readingBirthInput, READING_CONTEXT_MS } from '../../shared/requested-site';
 import { excerpt, foldAscii, searchPhrase } from '../../shared/thread-search';
 import { guidedReading } from '../agent/reading';
 import type { ICore } from '../person/core';
@@ -114,7 +114,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
 
     item: (pos) => items(sql.all("SELECT * FROM thread WHERE pos = ? AND who != 'gone'", pos))[0],
 
-    readingDateAt(pos, id) {
+    readingBirthAt(pos, id) {
       const now = core.now();
       const since = now - READING_CONTEXT_MS;
       const [card] = sql.all(
@@ -149,7 +149,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
       // The original request may have expired or been withdrawn before the date itself.
       const current = guidedReading(saidOf(card), port, now);
       if (current?.datePos !== ref.datePos || current.focus !== ref.focus) return;
-      return readingDate(textOf(source, 'text'));
+      return readingBirthInput(textOf(source, 'text')) ?? undefined;
     },
 
     remove(positions) {

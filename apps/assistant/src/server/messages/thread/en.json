@@ -15,9 +15,9 @@
   ],
   "plain": {
     "expiredReading": "The 30-minute window has closed. I won’t enter this date on Naver. Enter it below yourself, or say “try again” and send a new date.",
-    "openReading": "Reply with just your birth date (YYYY-MM-DD) and I can select it on Naver for you. To keep it out of chat, open Naver below and fill in the form yourself.",
-    "checkDate": "I couldn't verify the date. Send it as YYYY-MM-DD or open Naver below and enter it yourself.",
-    "selectDate": "Check the date below. Tap Select to have me enter it on Naver, then choose your gender and view the result there.",
+    "openReading": "Send your birth date (YYYY-MM-DD) on the solar calendar. Include your birth time (HH:mm) if you want me to select the matching range. You can also fill it in below without putting it in chat.",
+    "checkDate": "I couldn't verify the date or time. Please send a solar date as YYYY-MM-DD, optionally followed by a 24-hour time (HH:mm).",
+    "selectDate": "Review the details and choose the gender button below. I'll fill in the form. Check it and press the final button on Naver.",
     "daily": "Tap Explain when today’s fortune is visible.",
     "love": "Tap Explain when the love reading is visible.",
     "refreshReading": "If the buttons are missing, refresh this page.",

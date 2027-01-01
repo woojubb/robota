@@ -187,6 +187,7 @@ function Session({ url, address, local, reading, close, launch, retireDate }: IS
           control,
           network: 'web',
           ...(ref ? { readingAt: ref.readingAt, readingId: ref.readingId } : {}),
+          ...(ref?.readingGender ? { readingGender: ref.readingGender } : {}),
         },
         signal: AbortSignal.timeout(25_000),
       });

@@ -61,7 +61,7 @@ export function setting(options: IStageOptions = {}) {
     waiting: () => [],
     take: () => undefined,
     history: () => [],
-    readingDateAt: () => undefined,
+    readingBirthAt: () => undefined,
     find: (asked, limit) =>
       items
         .filter(({ text }) => asked.some((word) => text.toLowerCase().includes(word)))

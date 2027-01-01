@@ -11,7 +11,7 @@ import type {
 } from '../../shared/contract';
 import {
   READING_CONTEXT_MS,
-  readingDate,
+  readingBirthInput,
   readingDestination,
   readingFocus,
   readingURL,
@@ -86,15 +86,15 @@ function ReadingCard({ item, card }: { item: IItem; card: Extract<TCard, { kind:
   // The person can take a message back. Resolve only this card's own visible reference.
   const source = items.findLast((one) => one.pos === card.datePos);
   if (source?.who !== 'person' || source.cause !== 'said') return manual;
-  const date = readingDate(source.text);
-  if (!date || date > new Date().toISOString().slice(0, 10)) return manual;
+  const birth = readingBirthInput(source.text);
+  if (!birth || birth.date > new Date().toISOString().slice(0, 10)) return manual;
   const expires = Math.min(Date.parse(item.at), Date.parse(source.at)) + READING_CONTEXT_MS;
   return (
     <ContinueInBrowser
       key={source.id}
       url={readingURL()}
       reading={card.focus}
-      choice={{ date, readingAt: item.pos, readingId: item.id, expires }}
+      choice={{ ...birth, readingAt: item.pos, readingId: item.id, expires }}
     />
   );
 }

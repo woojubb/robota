@@ -2,7 +2,7 @@
 /// <reference types="vitest/jsdom" />
 import { runInContext } from 'node:vm';
 import { afterEach, expect, it, vi } from 'vitest';
-import { readingURL } from '../../shared/requested-site';
+import { readingURL, type IReadingDetails } from '../../shared/requested-site';
 import { fillDate, type IReadingMethods } from '../reading-form';
 
 afterEach(() => vi.restoreAllMocks());
@@ -10,6 +10,35 @@ afterEach(() => vi.restoreAllMocks());
 function required<T>(value: T | null | undefined): T {
   if (value == null) throw new Error('Missing fixture control');
   return value;
+}
+
+const times = [
+  '\ubaa8\ub984',
+  '\u5b50(\uc790) 23:30 ~ 01:29',
+  '\u4e11(\ucd95) 01:30 ~ 03:29',
+  '\u5bc5(\uc778) 03:30 ~ 05:29',
+  '\u536f(\ubb18) 05:30 ~ 07:29',
+  '\u8fb0(\uc9c4) 07:30 ~ 09:29',
+  '\u5df3(\uc0ac) 09:30 ~ 11:29',
+  '\u5348(\uc624) 11:30 ~ 13:29',
+  '\u672a(\ubbf8) 13:30 ~ 15:29',
+  '\u7533(\uc2e0) 15:30 ~ 17:29',
+  '\u9149(\uc720) 17:30 ~ 19:29',
+  '\u620c(\uc220) 19:30 ~ 21:29',
+  '\u4ea5(\ud574) 21:30 ~ 23:29',
+];
+
+function panel(name: string, labels: string[], selected = 0) {
+  return `<div class="${name} _togglePanelSelect">
+    <div class="select_group _trigger" role="tablist" aria-expanded="false">
+      <a class="btn_select" href="/track"><span class="_label">${labels[selected]}</span></a>
+      <div class="group_wrap _layer_panel" hidden>
+        <ul class="group_list" role="tablist">
+          ${labels.map((text, i) => `<li class="group_item" role="tab" aria-selected="${i === selected}"><a href="/track">${text}</a></li>`).join('')}
+        </ul>
+      </div>
+    </div>
+  </div>`;
 }
 
 function fixture() {
@@ -23,12 +52,11 @@ function fixture() {
     <section class="sc_new cs_sign _cs_nlucky _fortune api_index">
       <div class="tab_wrap _tabContainer"><span aria-selected="true">\uc624\ub298\uc6b4\uc138</span></div>
       <div class="tab_wrap2 _tabContainer"><span aria-selected="true">Details</span></div>
-      ${['\uc131\ubcc4', '\uc591\ub825', '\ubaa8\ub984']
-        .map(
-          (name) =>
-            `<div class="_togglePanelSelect"><a class="_trigger"><span class="_label">${name}</span></a></div>`,
-        )
-        .join('')}
+      <div class="system_select_box">
+        ${panel('gender', ['\ub0a8\uc131', '\uc5ec\uc131', '\uc131\ubcc4'], 2)}
+        ${panel('year', ['\uc591\ub825'])}
+        ${panel('time', times)}
+      </div>
       <div class="pop_select_box _dateCustomSelect">
         <a class="select_pop _trigger" href="/track" aria-expanded="false"></a>
         <div class="select_box _root" hidden>
@@ -40,7 +68,7 @@ function fixture() {
     </section>`;
   const form = required(document.querySelector('section'));
   const trigger = required(form.querySelector('._dateCustomSelect ._trigger'));
-  const lists = form.querySelectorAll('ul');
+  const lists = form.querySelectorAll('._dateCustomSelect ul');
   const choice = [2004, 12, 31];
   function display() {
     const [year, month, day] = choice;
@@ -69,7 +97,18 @@ function fixture() {
       Array.from<typeof trigger>(form.querySelectorAll('a')).find((a) => a === event.target),
     );
     if (!event.defaultPrevented) clicks.push('followed');
-    if (link === trigger) {
+    const group = link.closest('.select_group');
+    if (group) {
+      const opening = link.matches('.btn_select');
+      clicks.push(opening ? 'open' : link.textContent);
+      required(group.querySelector('._layer_panel')).toggleAttribute('hidden', !opening);
+      group.setAttribute('aria-expanded', String(opening));
+      if (!opening) {
+        for (const option of group.querySelectorAll('li'))
+          option.setAttribute('aria-selected', String(option === link.parentElement));
+        required(group.querySelector('._label')).textContent = link.textContent;
+      }
+    } else if (link === trigger) {
       clicks.push('toggle');
       required(form.querySelector('._root')).toggleAttribute('hidden');
       trigger.setAttribute(
@@ -113,15 +152,89 @@ function fixture() {
     }
     throw new Error('Unexpected browser operation');
   }
-  const fill = (date = '2000-02-29') =>
+  const fill = (date = '2000-02-29', details?: IReadingDetails) =>
     fillDate(
       send as Parameters<typeof fillDate>[0],
       date,
       async () => true,
       () => true,
+      details,
     );
   return { trigger, lists, form, hook, choice, clicks, fill, display };
 }
+
+it.each(times.slice(1).map((label, slot) => ({ label, slot })))(
+  'prepares the reviewed day, gender and $label without confirming or saving',
+  async ({ label, slot }) => {
+    const { form, fill, clicks, choice } = fixture();
+    const submitted = vi.fn();
+    required(form.querySelector('button')).addEventListener('click', submitted);
+    const gender = slot % 2 === 0 ? 'male' : 'female';
+    expect(await fill(undefined, { gender, slot })).toBe('filled');
+    expect(choice).toEqual([2000, 2, 29]);
+    expect(Array.from(form.querySelectorAll('._label'), (el) => el.textContent)).toEqual([
+      gender === 'male' ? '\ub0a8\uc131' : '\uc5ec\uc131',
+      '\uc591\ub825',
+      label,
+    ]);
+    expect(form.querySelector('[aria-expanded="true"]')).toBeNull();
+    expect(required(form.querySelector('input')).checked).toBe(false);
+    expect(submitted).not.toHaveBeenCalled();
+    expect(clicks).not.toContain('followed');
+  },
+);
+
+it('keeps time unknown when the person only chose a gender', async () => {
+  const { fill, clicks } = fixture();
+  expect(await fill(undefined, { gender: 'female' })).toBe('filled');
+  expect(clicks).toEqual(['toggle', '2000', '2', 'toggle', 'open', '\uc5ec\uc131']);
+});
+
+it.each(['period', 'symbol', 'gender', 'selected', 'open', 'target', 'remember'])(
+  'leaves a changed option list untouched (%s)',
+  async (reason) => {
+    const { fill, form, clicks } = fixture();
+    const time = required(form.querySelector('.time li:last-child a'));
+    if (reason === 'period') time.textContent = times[12].replace('23:29', '23:30');
+    if (reason === 'symbol') time.textContent = times[12].replace('\u4ea5', '\u5b50');
+    if (reason === 'gender') required(form.querySelector('.gender li')).remove();
+    if (reason === 'selected') required(time.parentElement).setAttribute('aria-selected', 'true');
+    if (reason === 'open')
+      required(form.querySelector('.time ._trigger')).setAttribute('aria-expanded', 'true');
+    if (reason === 'target')
+      required(form.querySelector('.gender li a')).setAttribute('target', '_blank');
+    if (reason === 'remember') required(form.querySelector('input')).checked = true;
+    expect(await fill(undefined, { gender: 'male', slot: 0 })).toBe('changed');
+    expect(clicks).toEqual([]);
+  },
+);
+
+it.each(['caption', 'selected', 'replaced', 'remember'])(
+  'stops before selecting a time when a gender edit cannot be confirmed (%s)',
+  async (reason) => {
+    const { form, fill, clicks } = fixture();
+    form.addEventListener('click', () => {
+      if (clicks.at(-1) !== '\ub0a8\uc131') return;
+      if (reason === 'caption')
+        required(form.querySelector('.gender ._label')).textContent = 'Unknown';
+      if (reason === 'selected')
+        required(form.querySelector('.gender li')).setAttribute('aria-selected', 'false');
+      if (reason === 'replaced') {
+        const panel = required(form.querySelector('.time'));
+        panel.replaceWith(panel.cloneNode(true));
+      }
+      if (reason === 'remember') required(form.querySelector('input')).checked = true;
+    });
+    expect(await fill(undefined, { gender: 'male', slot: 0 })).toBe('unconfirmed');
+    expect(clicks.at(-1)).toBe('\ub0a8\uc131');
+  },
+);
+
+it.each([-1, 12, 1.5, Number.NaN])('does not dispatch out-of-range slot %s', async (slot) => {
+  const { fill, clicks } = fixture();
+  expect(await fill(undefined, { gender: 'male', slot })).toBe('manual');
+  expect(clicks).toEqual([]);
+});
 
 it('leaves the date private until the dropdown and its late caption agree', async () => {
   const { trigger, lists, display, fill, clicks } = fixture();
