@@ -90,6 +90,7 @@ function fixture() {
     method: K,
     params: Record<string, unknown> = {},
   ) {
+    if (method === 'Page.bringToFront') return {};
     if (method === 'Page.getFrameTree')
       return { frameTree: { frame: { id: 'frame', loaderId: 'page', url: readingURL().href } } };
     if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 };
@@ -98,7 +99,12 @@ function fixture() {
       hook.waiting();
       handle = await waiting;
       hook.before();
-      return { result: { objectId: handle ? 'node' : undefined } };
+      return {
+        result:
+          typeof handle === 'string'
+            ? { value: handle }
+            : { objectId: handle ? 'node' : undefined },
+      };
     }
     if (method === 'Runtime.callFunctionOn') {
       const select = runInContext('(' + params.functionDeclaration + ')', context);
@@ -117,9 +123,31 @@ function fixture() {
   return { trigger, lists, form, hook, choice, clicks, fill, display };
 }
 
+it('leaves the date private until the dropdown and its late caption agree', async () => {
+  const { trigger, lists, display, fill, clicks } = fixture();
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(Date.UTC(2004, 11, 31));
+    trigger.textContent = '\uc0dd\ub144\uc6d4\uc77c';
+    for (const list of lists) list.replaceChildren();
+    const work = fill();
+    await vi.advanceTimersByTimeAsync(0);
+    display();
+    trigger.textContent = '\uc0dd\ub144\uc6d4\uc77c';
+    await vi.advanceTimersByTimeAsync(0);
+    expect(clicks).toEqual([]);
+    display();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await work).toBe('filled');
+    expect(clicks).toEqual(['toggle', '2000', '2', 'toggle']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('selects a leap day with shorter lists and closes only the picker, never following a link', async () => {
   const { choice, fill, clicks, trigger } = fixture();
-  expect(await fill()).toBe(true);
+  expect(await fill()).toBe('filled');
   expect(choice).toEqual([2000, 2, 29]);
   expect(clicks).toEqual(['toggle', '2000', '2', 'toggle']);
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -155,21 +183,21 @@ it.each([
     if (reason === 'label') trigger.textContent = 'Another field';
     if (reason === 'fragment') jsdom.reconfigure({ url: readingURL().href + '#other' });
   };
-  expect(await fill()).toBe(false);
+  expect(await fill()).toBe('changed');
   expect(clicks).toEqual([]);
 });
 
 it('does not keep clicking after a selection failed', async () => {
   const { fill, hook, clicks } = fixture();
   hook.ignore = true;
-  expect(await fill()).toBe(false);
+  expect(await fill()).toBe('unconfirmed');
   expect(clicks).toEqual(['toggle', '2000']);
 });
 
 it('verifies an explicit day change and accepts an empty trailing hash after the toggle', async () => {
   const { form, fill, clicks, choice } = fixture();
   form.addEventListener('click', () => jsdom.reconfigure({ url: readingURL().href + '#' }));
-  expect(await fill('2001-02-03')).toBe(true);
+  expect(await fill('2001-02-03')).toBe('filled');
   expect(choice).toEqual([2001, 2, 3]);
   expect(clicks).toEqual(['toggle', '2001', '2', '3', 'toggle']);
 });
@@ -182,19 +210,37 @@ it('waits for the initial picker without selecting or navigating on an incomplet
     expect(clicks).toEqual([]);
     pending.setAttribute('aria-selected', 'true');
   };
-  expect(await fill()).toBe(true);
+  expect(await fill()).toBe('filled');
 });
 
 it('does not interact with a disguised navigation target or a choice outside the year range', async () => {
   const { fill, trigger, clicks } = fixture();
-  expect(await fill('1939-01-01')).toBe(false);
+  expect(await fill('1939-01-01')).toBe('changed');
   trigger.setAttribute('target', '_blank');
-  expect(await fill()).toBe(false);
+  expect(await fill()).toBe('changed');
   expect(clicks).toEqual([]);
 });
 
 it('accepts a default picker one day across a time-zone boundary', async () => {
   const { fill } = fixture();
   vi.spyOn(jsdom.window.Date, 'now').mockReturnValue(Date.UTC(2005, 0, 1));
-  expect(await fill()).toBe(true);
+  expect(await fill()).toBe('filled');
+});
+
+it('waits through an empty initial form without dispatching a date to an uninitialized page', async () => {
+  vi.useFakeTimers();
+  try {
+    const { trigger, lists, display, fill, clicks } = fixture();
+    trigger.textContent = '\uc0dd\ub144\uc6d4\uc77c';
+    for (const list of lists) list.replaceChildren();
+    const result = fill();
+    await vi.advanceTimersByTimeAsync(4200);
+    expect(clicks).toEqual([]);
+    display();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await result).toBe('filled');
+    expect(clicks).toEqual(['toggle', '2000', '2', 'toggle']);
+  } finally {
+    vi.useRealTimers();
+  }
 });

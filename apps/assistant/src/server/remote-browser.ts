@@ -2,7 +2,7 @@ import type { IBrowserCapture } from '@robota-sdk/agent-platform-robota/contract
 
 import { remotePage } from './remote-page';
 import type { TMove, TObservation, TProgress } from './remote-navigation';
-import { remoteAddress, viewerUrl } from '../shared/remote-browser';
+import { remoteAddress, viewerUrl, type TReadingSelection } from '../shared/remote-browser';
 
 export interface IRemoteBrowser {
   acquire(page: URL, network: 'origin' | 'web'): Promise<string>;
@@ -12,7 +12,7 @@ export interface IRemoteBrowser {
     date: string,
     current: () => Promise<boolean>,
     active: () => boolean,
-  ): Promise<boolean>;
+  ): Promise<TReadingSelection>;
   snapshot(id: string): Promise<IBrowserCapture>;
   observe?(id: string): Promise<TObservation>;
   advance?(
@@ -89,7 +89,7 @@ export function remoteBrowser(binding: TBinding | undefined): IRemoteBrowser | u
       }
     },
     async fillReadingDate(id, date, current, active) {
-      return tabs.get(id)?.fillReadingDate(date, current, active) ?? false;
+      return tabs.get(id)?.fillReadingDate(date, current, active) ?? 'manual';
     },
     async snapshot(id) {
       return (tabs.get(id) ?? unavailable()).snapshot();
