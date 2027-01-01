@@ -36,6 +36,67 @@ describe('a person requesting a reading from a specific site', () => {
     expect(found.body.matches.map((one) => one.pos)).toEqual([datePos]);
   });
 
+  it('keeps a new complete reply in chat after the previous selection window elapsed', async () => {
+    const t = talk();
+    await t.say(ko.original);
+    await t.say(ko.thisTime);
+    await t.later(2 * 3_600_000);
+    await t.say(ko.born);
+    const datePos = (await t.items()).at(-2)?.pos;
+    const cards = [{ kind: 'reading', focus: 'love', datePos }];
+    expect((await t.items()).at(-1)?.cards).toEqual(cards);
+    expect(t.s.ports.thread.find(['2000'], 10)).toEqual([]);
+    t.s.restart();
+    await t.say(ko.thisTime);
+    expect((await t.items()).at(-1)?.cards).toEqual(cards);
+    expect(t.seen.composed).toEqual([]);
+    await t.say(ko.badTime);
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
+    expect(t.seen.composed).toEqual([]);
+    await t.say('New subject');
+    expect(JSON.stringify(t.seen.composed)).not.toContain('2000');
+  });
+
+  it.each([
+    'Born 2000-02-29 at 1:05 PM',
+    ko.solarBirth,
+    '2000-02-29 1:05 PM',
+    '2000-02-29 13:05 female',
+  ])(
+    'previews a supported calendar and time without sending the reply to the model (%s)',
+    async (value) => {
+      const t = talk();
+      await t.say(ko.named);
+      await t.say(value);
+      const items = await t.items();
+      const datePos = items.at(-2)?.pos;
+      expect(datePos).toBeDefined();
+      expect(items.at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love', datePos }]);
+      expect(t.seen.composed).toEqual([]);
+      expect(t.s.ports.thread.find(['2000'], 10)).toEqual([]);
+      await t.say('Another topic');
+      expect(JSON.stringify(t.seen.composed)).not.toContain(value);
+    },
+  );
+
+  it('recovers a timed birth reply and a legacy refusal without using any saved profile', async () => {
+    const t = talk();
+    const { thread } = t.s.ports;
+    for (const [i, text] of [ko.original, ko.thisTime, ko.born].entries()) {
+      const turn = 'legacy-' + i;
+      thread.add({ who: 'person', cause: 'said', turn, text });
+      thread.add({ who: 'assistant', cause: 'answer', turn, text: 'I cannot enter it.' });
+    }
+    const datePos = (await t.items()).at(-2)?.pos;
+    await t.say(ko.thisTime);
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love', datePos }]);
+    expect(t.seen.composed).toEqual([]);
+    expect(thread.find(['2000'], 10)).toEqual([]);
+    await t.later(30 * 60_000);
+    await t.say(ko.thisTime);
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
+  });
+
   it('uses the latest standalone date in this request and never infers a date for the next one', async () => {
     const t = talk({ locale: 'ko' });
     await t.say('Check my daily fortune on Naver');
@@ -95,7 +156,7 @@ describe('a person requesting a reading from a specific site', () => {
     await t.say(ko.retryPolite);
     const reply = (await t.items()).at(-1)!;
     expect(reply.cards).toEqual([{ kind: 'reading', focus: 'love', datePos }]);
-    expect(t.s.ports.thread.readingDateAt(reply.pos, reply.id)).toBe('1999-03-28');
+    expect(t.s.ports.thread.readingBirthAt(reply.pos, reply.id)?.date).toBe('1999-03-28');
     await t.later(30 * 60_000);
     await t.say(ko.retryNow);
     expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
@@ -143,9 +204,9 @@ describe('a person requesting a reading from a specific site', () => {
     await t.say(ko.thisTime);
     const offer = (await t.items()).at(-1)!;
     expect(offer.cards).toEqual([{ kind: 'reading', focus: 'love', datePos }]);
-    expect(t.s.ports.thread.readingDateAt(offer.pos, offer.id)).toBe('2000-02-29');
+    expect(t.s.ports.thread.readingBirthAt(offer.pos, offer.id)?.date).toBe('2000-02-29');
     await t.later(10 * 60_000);
-    expect(t.s.ports.thread.readingDateAt(offer.pos, offer.id)).toBeUndefined();
+    expect(t.s.ports.thread.readingBirthAt(offer.pos, offer.id)).toBeUndefined();
     await t.say(ko.retryPolite);
     expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
   });
@@ -194,6 +255,14 @@ describe('a person requesting a reading from a specific site', () => {
 
   it.each([
     '02/29/2000',
+    '02/29/2000 13:05',
+    'Feb 29, 2000 1:05 PM',
+    '29th Feb 2000, female',
+    '20000229 at 13:05',
+    '\ub0a8\uc131 2000\ub144 2\uc6d4 29\uc77c\uc0dd \uc624\ud6c4 1\uc2dc 5\ubd84',
+    ko.lunarBirth,
+    '2000-02-29 14:15 PM',
+    '2000-02-29 14:15 gender: unknown',
     '20000229',
     '01.02.03',
     'Feb 29, 2000',
@@ -247,8 +316,8 @@ describe('a person requesting a reading from a specific site', () => {
       await t.say(ko.delegate);
       const offer = (await t.items()).at(-1);
       if (!offer) throw new Error('missing offer');
-      const selected = () => t.s.ports.thread.readingDateAt(offer.pos, offer.id);
-      expect(selected()).toBe('2000-02-29');
+      const selected = () => t.s.ports.thread.readingBirthAt(offer.pos, offer.id);
+      expect(selected()).toEqual({ date: '2000-02-29' });
       if (reason === 'removed') await t.s.request(`DELETE /turns/${source.turn}/words`);
       if (reason === 'hidden') t.s.ports.thread.hush([source.turn]);
       if (reason === 'expired') await t.later(10 * 60_000);

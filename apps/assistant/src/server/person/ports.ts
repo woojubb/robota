@@ -29,6 +29,7 @@ import type {
   TErrorCode,
   TLocale,
 } from '../../shared/contract';
+import type { IReadingBirth } from '../../shared/requested-site';
 import type { IPost } from '../messages/post/mails';
 import type { IRemoteBrowser } from '../remote-browser';
 import type { ICallContext, IManyChange, IRefs, TToolDoing } from './feature';
@@ -83,7 +84,7 @@ export interface IThread {
   amend(pos: number, change: { cards?: TCardRef[]; undelivered?: true; readingDate?: true }): void;
   item(pos: number): IItem | undefined;
   /** Locate a reviewed input from a live card on this person's thread. */
-  readingDateAt(pos: number, id: string): string | undefined;
+  readingBirthAt(pos: number, id: string): IReadingBirth | undefined;
   /** Removes the words for good; the pages drop the items. Returns how many there were. */
   remove(positions: readonly number[]): number;
   /**

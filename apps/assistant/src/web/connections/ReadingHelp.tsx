@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { flushSync } from 'react-dom';
 
 import type { TReadingSelection, TRemoteRequest } from '../../shared/remote-browser';
+import { readingRange, type IReadingBirth } from '../../shared/requested-site';
 import { useDesk } from '../app/desk';
 import { fill, useLocale, useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
@@ -11,14 +12,15 @@ import { Button } from '../ui';
 export type TReading = Extract<TRemoteRequest, { action: 'interpret' }>['focus'];
 type TNotice = 'pending' | 'closed' | 'noResult' | 'busy' | 'unavailable' | 'limit' | 'uncertain';
 
-export interface IReadingChoice {
-  date: string;
+export interface IReadingChoice extends IReadingBirth {
   readingAt: number;
   readingId: string;
   expires: number;
 }
 
-export type TReadingStart = (ref?: Pick<IReadingChoice, 'readingAt' | 'readingId'>) => void;
+type TChoice = Pick<IReadingChoice, 'readingAt' | 'readingId'> &
+  Pick<Extract<TRemoteRequest, { action: 'start' }>, 'readingGender'>;
+export type TReadingStart = (ref?: TChoice) => void;
 
 export function ReadingActions({
   choice,
@@ -30,6 +32,7 @@ export function ReadingActions({
   const t = useWords(words).remote;
   const notice = useId();
   const consent = useId();
+  const preview = useId();
   const [expired, setExpired] = useState(false);
   const expires = choice?.expires;
   useEffect(() => {
@@ -38,23 +41,45 @@ export function ReadingActions({
     return () => clearTimeout(timer);
   }, [expires]);
   const offer = choice && !expired && choice.expires > Date.now() ? choice : undefined;
+  const describedBy = [preview, notice, consent].join(' ');
+  function select(gender?: IReadingChoice['gender']) {
+    // A sleeping tab may have missed the expiry timer.
+    if (!offer || offer.expires <= Date.now()) return setExpired(true);
+    start({
+      readingAt: offer.readingAt,
+      readingId: offer.readingId,
+      ...(gender ? { readingGender: gender } : {}),
+    });
+  }
   return (
     <>
+      {offer ? (
+        <strong id={preview} dir="ltr">
+          {fill(t.birthPreview, {
+            date: offer.date,
+            time: offer.slot === undefined ? t.unknownTime : readingRange(offer.slot),
+          })}
+        </strong>
+      ) : null}
       <small id={notice}>{t.readingNotice}</small>
       {offer ? <small id={consent}>{t.selectNotice}</small> : null}
       <div className="actions">
-        {offer ? (
-          <Button
-            aria-haspopup="dialog"
-            aria-describedby={notice + ' ' + consent}
-            kind="main"
-            onClick={() => {
-              // A sleeping tab may have missed the expiry timer.
-              if (offer.expires > Date.now())
-                start({ readingAt: offer.readingAt, readingId: offer.readingId });
-              else setExpired(true);
-            }}
-          >
+        {offer &&
+          (['male', 'female'] as const).map((gender) =>
+            !offer.gender || offer.gender === gender ? (
+              <Button
+                key={gender}
+                aria-haspopup="dialog"
+                aria-describedby={describedBy}
+                kind="main"
+                onClick={() => select(gender)}
+              >
+                {t[gender]}
+              </Button>
+            ) : null,
+          )}
+        {offer && !offer.gender && offer.slot === undefined ? (
+          <Button aria-haspopup="dialog" aria-describedby={describedBy} onClick={() => select()}>
             {fill(t.selectDate, { date: offer.date })}
           </Button>
         ) : null}

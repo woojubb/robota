@@ -10,7 +10,7 @@ const control = '55278b66-8e58-4b9a-a124-b986b02f5620';
 const second = '55278b66-8e58-4b9a-a124-b986b02f5621';
 const route = 'POST /remote-browser';
 
-async function setup(dateDelayMs = 0) {
+async function setup(dateDelayMs = 0, replyText = ko.date) {
   const current = vi.fn(async () => true);
   const browser = {
     acquire: vi.fn(async () => 'tab'),
@@ -37,11 +37,11 @@ async function setup(dateDelayMs = 0) {
   };
   await send('message-1', ko.check);
   s.world.now += dateDelayMs;
-  await send('message-2', ko.date);
+  await send('message-2', replyText);
   await send('message-3', ko.delegate);
   const { items } = (await s.request<IStart>('GET /start')).body;
   const reply = items.at(-1)!;
-  const datePos = items.find((i) => i.text === ko.date)!.pos;
+  const datePos = items.find((i) => i.text === replyText)!.pos;
   const manual = { action: 'start', network: 'web', control, url };
   const start = { ...manual, readingAt: reply.pos, readingId: reply.id };
   const open = (body: unknown = start) => s.request(route, { body });
@@ -97,6 +97,52 @@ it('renews only the public topic when a retry follows an expired request and a r
   );
 });
 
+it('binds a reviewed choice to the new reply and shares only its range with the picker', async () => {
+  const { s, browser, start, open } = await setup(0, ko.born);
+  expect(s.platform.state.requests).toBe(0);
+  expect(browser.acquire).not.toHaveBeenCalled();
+  const body = { ...start, readingGender: 'male' };
+  for (const fields of [
+    { readingGender: 'unknown' },
+    { readingGender: null },
+    { readingId: undefined },
+    { slot: 1 },
+    { time: '13:05' },
+    { date: '2000-02-29' },
+  ])
+    expect((await open({ ...body, ...fields })).status).toBe(400);
+  const result = await open(body);
+  expect(result.body).toMatchObject({ status: 'open', prefill: 'filled' });
+  expect(browser.fillReadingDate).toHaveBeenCalledExactlyOnceWith(
+    'tab',
+    '2000-02-29',
+    expect.any(Function),
+    expect.any(Function),
+    { gender: 'male', slot: 6 },
+  );
+  expect((await open(body)).body).toEqual({ status: 'closed' });
+  expect(
+    JSON.stringify([result.body, s.world.logs, s.sql.all('SELECT * FROM remote_tab')]),
+  ).not.toMatch(/2000-02|13:05|male/u);
+});
+
+it('rejects a supplied gender mismatch before opening and accepts the bound choice', async () => {
+  const { browser, start, open } = await setup(0, ko.withGender);
+  expect((await open({ ...start, readingGender: 'male' })).body).toEqual({ status: 'closed' });
+  expect(browser.acquire).not.toHaveBeenCalled();
+  expect((await open({ ...start, control: second, readingGender: 'female' })).body).toMatchObject({
+    status: 'open',
+    prefill: 'filled',
+  });
+  expect(browser.fillReadingDate).toHaveBeenCalledExactlyOnceWith(
+    'tab',
+    '2000-02-29',
+    expect.any(Function),
+    expect.any(Function),
+    { gender: 'female', slot: 7 },
+  );
+});
+
 it('retains ordinary manual tabs and refuses raw values, redirected targets and guessed references', async () => {
   const { browser, manual, start, open, datePos } = await setup();
   for (const fields of [
@@ -142,22 +188,29 @@ it.each(['manual', 'loading', 'changed', 'unconfirmed', 'unavailable'] as const)
   async (outcome) => {
     const { browser, open } = await setup();
     browser.fillReadingDate.mockResolvedValueOnce(outcome);
-    expect((await open()).body).toMatchObject({ status: 'open', viewer: 'viewer', prefill: outcome });
+    expect((await open()).body).toMatchObject({
+      status: 'open',
+      viewer: 'viewer',
+      prefill: outcome,
+    });
     expect(browser.fillReadingDate).toHaveBeenCalledOnce();
   },
 );
 
-it.each([true, false, undefined, 'private diagnostic', { result: 'filled', text: 'private diagnostic' }])(
-  'falls back to manual entry for unrecognized or legacy outcomes (%j)',
-  async (outcome) => {
-    const { s, browser, open } = await setup();
-    browser.fillReadingDate.mockResolvedValueOnce(outcome as TReadingSelection);
-    const { body } = await open();
-    expect(body).toMatchObject({ status: 'open', viewer: 'viewer', prefill: 'manual' });
-    expect(JSON.stringify([body, s.world.logs])).not.toContain('private diagnostic');
-    expect(browser.fillReadingDate).toHaveBeenCalledOnce();
-  },
-);
+it.each([
+  true,
+  false,
+  undefined,
+  'private diagnostic',
+  { result: 'filled', text: 'private diagnostic' },
+])('falls back to manual entry for unrecognized or legacy outcomes (%j)', async (outcome) => {
+  const { s, browser, open } = await setup();
+  browser.fillReadingDate.mockResolvedValueOnce(outcome as TReadingSelection);
+  const { body } = await open();
+  expect(body).toMatchObject({ status: 'open', viewer: 'viewer', prefill: 'manual' });
+  expect(JSON.stringify([body, s.world.logs])).not.toContain('private diagnostic');
+  expect(browser.fillReadingDate).toHaveBeenCalledOnce();
+});
 
 it('does not hand out a viewer or allow a late selection after stop', async () => {
   const { s, browser, open } = await setup();

@@ -11,6 +11,7 @@ export type TRemoteRequest =
       network?: 'web';
       readingAt?: number;
       readingId?: string;
+      readingGender?: 'male' | 'female';
     }
   | { action: 'snapshot'; control: string }
   | {
