@@ -108,6 +108,33 @@ function timeRange(input: string): number | null | undefined {
   return Math.floor(((h * 60 + m + 30) % 1440) / 120);
 }
 
+// Use a broader vocabulary for privacy than for selection. A date in a
+// different order or calendar stays local even with extra form fields.
+function unsupportedBirth(words: string): null | undefined {
+  const stripped = words
+    .replace(
+      /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/giu,
+      '#',
+    )
+    .replace(/(\d)(?:st|nd|rd|th)\b/giu, '$1');
+  if (
+    !/\d{6,}|\d{1,4}[\s./\ub144-]+\d{1,4}[\s./\uc6d4-]+\d{1,4}|#\.?[\s-]*\d{1,2}[,\s-]+\d{2,4}|\d{1,2}[\s-]*#\.?[,\s-]+\d{2,4}/u.test(
+      stripped,
+    )
+  )
+    return;
+  const remaining = stripped
+    .replace(
+      /\uc0dd\ub144\uc6d4\uc77c|\uc591\ub825|\uc74c\ub825|\uc724\ub2ec|\ud3c9\ub2ec|\uc624\uc804|\uc624\ud6c4|\uc544\uce68|\ubc24|\uc800\ub141|\uc0c8\ubcbd|\uc131\ubcc4|\ub0a8[\uc131\uc790]?|\uc5ec[\uc131\uc790]?|\ubaa8\ub984|\ubbf8\uc0c1|\ucd9c\uc0dd|\ud0dc\uc5b4\ub0ac\uc5b4(?:\uc694)?|[\uc0dd\ub144\uc6d4\uc77c\uc2dc\ubd84\ubc18\uc5d0]/gu,
+      '',
+    )
+    .replace(
+      /solar|lunar|am|pm|gender|female|male|unknown|birth|time|born|date|at|of|[0-9\s#:.,()/-]/giu,
+      '',
+    );
+  return remaining ? undefined : null;
+}
+
 /** Keep a malformed standalone correction private (null). Other tasks return undefined. */
 export function readingBirthInput(text: string): IReadingBirth | null | undefined {
   const reply = text
@@ -127,6 +154,7 @@ export function readingBirthInput(text: string): IReadingBirth | null | undefine
     )?.[0] ?? words;
   const tail = words.slice(date.length);
   const rest = tail
+    .replace(/^\s+at\s+(?=\d)/iu, '')
     .replace(/\s+/gu, '')
     .replace(/^(?:\uc0dd|\ucd9c\uc0dd)?,?/u, '')
     .replace(/(?:\uc5d0?\ud0dc\uc5b4\ub0ac\uc5b4(?:\uc694)?|\ucd9c\uc0dd)$/u, '');
@@ -137,34 +165,13 @@ export function readingBirthInput(text: string): IReadingBirth | null | undefine
   const slot = time ? timeRange(time) : undefined;
   // Do not infer a calendar conversion, split a run of digits, or give a
   // standalone correction to the model just because a field is unsupported.
-  if (time && slot === undefined) {
-    const other = rest.replace(
-      /\uc591\ub825|\uc74c\ub825|\uc724\ub2ec|\ud3c9\ub2ec|\uc624\uc804|\uc624\ud6c4|\uc544\uce68|\ubc24|\uc800\ub141|\uc0c8\ubcbd|\uc2dc|\ubd84|\ubc18|\uc131\ubcc4|\ub0a8[\uc131\uc790]?|\uc5ec[\uc131\uc790]?|\ubaa8\ub984|\ubbf8\uc0c1|\ucd9c\uc0dd|\uc0dd|solar|lunar|am|pm|gender|female|male|unknown|[0-9:.,()]/giu,
-      '',
-    );
-    return other ? undefined : null;
-  }
+  if (time && slot === undefined) return unsupportedBirth(words);
   if (slot === null) return null;
   if (/\d$/u.test(date) && /^\d/u.test(tail)) return null;
   const fields = /^(\d{4})\ub144\s*(\d{1,2})\uc6d4\s*(\d{1,2})\uc77c$/u.exec(date);
   const numeric = /^(\d{4})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{1,2})$/u.exec(date);
   const parts = fields ? fields.slice(1) : numeric && [numeric[1], numeric[3], numeric[4]];
-  if (!parts) {
-    if (/^\d{6,8}$/u.test(date) || /^\d{1,4}(?:[\s./-]+\d{1,4}){2}$/u.test(date)) return null;
-    if (/^\d{1,4}\s*\ub144\s*\d{1,2}\s*\uc6d4\s*\d{1,2}\s*\uc77c?$/u.test(date)) return null;
-    const words = date.replace(
-      /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/iu,
-      '#',
-    );
-    if (
-      words !== date &&
-      /^(?:#\.?[\s-]+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}(?:st|nd|rd|th)?[\s-]+#\.?)[,\s-]+\d{2,4}$/iu.test(
-        words,
-      )
-    )
-      return null;
-    return;
-  }
+  if (!parts) return unsupportedBirth(words);
   if (/^(?:\uc74c\ub825|lunar)$/iu.test(calendar?.[1] ?? '')) return null;
   const value = parts.map((part) => part.padStart(2, '0')).join('-');
   if (!isDate(value)) return null;

@@ -57,7 +57,12 @@ describe('a person requesting a reading from a specific site', () => {
     expect(JSON.stringify(t.seen.composed)).not.toContain('2000');
   });
 
-  it.each([ko.solarBirth, '2000-02-29 1:05 PM', '2000-02-29 13:05 female'])(
+  it.each([
+    'Born 2000-02-29 at 1:05 PM',
+    ko.solarBirth,
+    '2000-02-29 1:05 PM',
+    '2000-02-29 13:05 female',
+  ])(
     'previews a supported calendar and time without sending the reply to the model (%s)',
     async (value) => {
       const t = talk();
@@ -250,6 +255,11 @@ describe('a person requesting a reading from a specific site', () => {
 
   it.each([
     '02/29/2000',
+    '02/29/2000 13:05',
+    'Feb 29, 2000 1:05 PM',
+    '29th Feb 2000, female',
+    '20000229 at 13:05',
+    '\ub0a8\uc131 2000\ub144 2\uc6d4 29\uc77c\uc0dd \uc624\ud6c4 1\uc2dc 5\ubd84',
     ko.lunarBirth,
     '2000-02-29 14:15 PM',
     '2000-02-29 14:15 gender: unknown',
