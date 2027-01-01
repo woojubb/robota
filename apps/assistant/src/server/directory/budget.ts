@@ -5,7 +5,12 @@ import type { IService } from '../person/ports';
 
 /** What people ask stops here, so that what the assistant promised to prepare still has the rest. */
 export const ASKED_SHARE = 0.9;
-export const SERVICE_LIMITS = { letters: 100, mails: 500, temporarySearches: 20, remoteBrowsers: 5 } as const;
+export const SERVICE_LIMITS = {
+  letters: 100,
+  mails: 500,
+  temporarySearches: 20,
+  remoteBrowsers: 40,
+} as const;
 
 type TReserve = Parameters<IService['reserve']>[0];
 type TSettle = Parameters<IService['settle']>[0];

@@ -14,6 +14,7 @@ import { flushSync } from 'react-dom';
 import { readingURL } from '../../shared/requested-site';
 import {
   REMOTE_MS,
+  REMOTE_STARTS_PER_DAY,
   remoteAddress,
   viewerUrl,
   readingSelection,
@@ -22,7 +23,7 @@ import {
 import { usePlace, type IPlace } from '../app/address';
 import { useVisible } from '../app/browser';
 import { useDesk } from '../app/desk';
-import { useWords } from '../app/words';
+import { fill, useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
 import { Button, Dialog } from '../ui';
 import {
@@ -44,7 +45,8 @@ interface IRemote {
   choice?: IReadingChoice;
 }
 
-type TProblem = 'busy' | 'unavailable' | 'limit' | 'uncertain' | 'dateExpired';
+type TProblem =
+  'busy' | 'unavailable' | 'limit' | 'personLimit' | 'serviceLimit' | 'uncertain' | 'dateExpired';
 type TStage =
   | 'review'
   | 'starting'
@@ -202,9 +204,12 @@ function Session({ url, address, local, reading, close, launch, retireDate }: IS
           setStage('dateExpired');
           return;
         }
-        setStage(
-          result.status === 'busy' || result.status === 'limit' ? result.status : 'unavailable',
-        );
+        if (result.status === 'limit') {
+          if (result.scope === 'person') return setStage('personLimit');
+          if (result.scope === 'service') return setStage('serviceLimit');
+          return setStage('limit');
+        }
+        setStage(result.status === 'busy' ? 'busy' : 'unavailable');
         return;
       }
       const viewer = viewerUrl(result.viewer);
@@ -269,7 +274,11 @@ function Session({ url, address, local, reading, close, launch, retireDate }: IS
             </>
           ) : (
             <>
-              <p role="alert">{t[stage]}</p>
+              <p role="alert">
+                {stage === 'personLimit'
+                  ? fill(t.personLimit, { count: REMOTE_STARTS_PER_DAY })
+                  : t[stage]}
+              </p>
               <div className="actions">
                 {local}
                 <Button onClick={() => close()}>{t.close}</Button>

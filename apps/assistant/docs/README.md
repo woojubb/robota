@@ -193,8 +193,12 @@ disabled. Only opaque session and cleanup metadata survives restart. Request ret
 usual run cleanup queue, including after interrupted dispatch. No image or URL goes into the Desk
 database or shared polls. Platform request retention applies while deletion is pending.
 
-Daily limits are three launches per person and five per environment. Automatic steps and single-screen
-requests share six model observations per person per day and the existing model budget. The last
+At midnight UTC, the daily allowances renew for 12 browser starts per person and 40 per environment.
+Desk checks the personal allowance before reserving shared capacity. A shared denial leaves the
+personal counter unchanged. The shared reservation stays counted on cancellation. A browser start
+counts against the person once acquisition is attempted, even if no viewer arrives.
+Automatic steps and single-screen requests share 12 model observations per person per UTC day and
+the existing model budget. The last
 observation can report a result but cannot initiate another automatic move. Single-screen help is
 also limited to three requests per session.
 The browser provider counts browser time and concurrency across the account. Failed attempts and

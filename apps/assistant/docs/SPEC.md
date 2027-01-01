@@ -51,7 +51,9 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   Desk requests full web access for new tabs after disclosing cross-site requests and redirects.
   A project restriction or an older single-host review limits the tab to its starting hostname.
   An unverified project setting cannot authorize broader access. A change affects future launches.
-  Only the initiating session receives a short-lived interactive viewer. A task the person starts
+  Daily launch denials identify the exhausted allowance without disclosing other people's usage.
+  A shared denial does not consume a personal start. Count each attempted acquisition even if the
+  response is lost. Only the initiating session receives a short-lived interactive viewer. A task the person starts
   can use successive screenshots to follow links and scroll only on the reviewed page origin,
   with a fresh observation after each move. The person can take over at any time. Return control for
   credentials and form actions. Wait for an issued browser action to settle before handing back

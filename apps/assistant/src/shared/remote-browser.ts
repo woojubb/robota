@@ -2,6 +2,7 @@ import type { IBrowserCapture } from '@robota-sdk/agent-platform-robota/contract
 import { checkedAddress } from './browser-destination';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+export const REMOTE_STARTS_PER_DAY = 12;
 export const REMOTE_MS = 150_000;
 export type TRemoteRequest =
   | {
@@ -53,7 +54,8 @@ export type TRemoteAnswer =
   | { status: 'done'; text: string }
   | { status: 'manual'; text?: string }
   | { status: 'paused' }
-  | { status: 'stale' | 'closed' | 'busy' | 'limit' | 'unavailable' };
+  | { status: 'limit'; scope?: 'person' | 'service' }
+  | { status: 'stale' | 'closed' | 'busy' | 'unavailable' };
 
 /** Accept the reviewed web address only. Payments and control-plane hosts stay local. */
 export function remoteAddress(raw: unknown): URL | undefined {

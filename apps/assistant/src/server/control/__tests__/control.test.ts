@@ -195,27 +195,57 @@ it('keeps a stop before a delayed start across a restart', async () => {
   expect(browser.acquire).not.toHaveBeenCalled();
 });
 
-it('rejects replay, counts attempted launches and does not use up other service allowances', async () => {
+it('does not debit the person or reuse a request after a service denial', async () => {
   const { s, take, start, stop, browser } = setup();
   take.mockResolvedValueOnce(false);
-  expect(await start()).toEqual({ status: 'limit' });
-  expect(await start()).not.toHaveProperty('viewer');
+  expect(await start()).toEqual({ status: 'limit', scope: 'service' });
+  expect(await start()).toEqual({ status: 'closed' });
   expect(browser.acquire).not.toHaveBeenCalled();
+  expect(s.core.today('remoteBrowsers')).toBe(0);
   expect(await start(other)).toHaveProperty('viewer');
   await stop(other);
+  expect(s.core.today('remoteBrowsers')).toBe(1);
+  expect(take).toHaveBeenCalledTimes(2);
+});
+
+it('keeps previous starts, stops at twelve across sessions, then resets at UTC midnight', async () => {
+  const { s, take, start, stop, browser } = setup();
+  for (let i = 0; i < 3; i++) expect(s.core.takeToday('remoteBrowsers', 3)).toBe(true);
   s.restart();
-  expect(await start(third)).toHaveProperty('viewer');
-  await stop(third);
-  expect(await start(control, 'session-2')).toEqual({ status: 'limit' });
-  expect(take).toHaveBeenCalledTimes(3);
-  expect(s.core.today('remoteBrowsers')).toBe(3);
+  for (let i = 3; i < 12; i++) {
+    const key = control.slice(0, -1) + i.toString(16);
+    expect(await start(key)).toHaveProperty('viewer');
+    await stop(key);
+  }
+  s.restart();
+  expect(await start(control, 'session-2')).toEqual({ status: 'limit', scope: 'person' });
+  expect(browser.acquire).toHaveBeenCalledTimes(9);
+  expect(take).toHaveBeenCalledTimes(9);
+  expect(s.core.today('remoteBrowsers')).toBe(12);
   expect(s.core.today('temporarySearches')).toBe(0);
-  await s.until(s.world.now + 86_400_000);
-  expect(await start(other, 'session-2')).toHaveProperty('viewer');
+  const midnight = new Date(s.world.now).setUTCHours(24, 0, 0, 0);
+  await s.until(midnight - 1);
+  expect(await start(other, 'session-2')).toEqual({ status: 'limit', scope: 'person' });
+  await s.until(midnight);
+  expect(await start(third, 'session-2')).toHaveProperty('viewer');
+  expect(s.core.today('remoteBrowsers')).toBe(1);
+});
+
+it('does not start under a shared reservation that crossed a day boundary', async () => {
+  const { s, start, take, browser } = setup();
+  s.world.now = new Date(s.world.now).setUTCHours(23, 59, 59, 999);
+  take.mockImplementationOnce(async () => {
+    s.world.now += 1;
+    return true;
+  });
+  expect(await start()).toEqual({ status: 'unavailable' });
+  expect(s.core.today('remoteBrowsers')).toBe(0);
+  expect(browser.acquire).not.toHaveBeenCalled();
+  expect(await start(other)).toHaveProperty('viewer');
 });
 
 it('serializes launches and cancels an opening while waiting for budget', async () => {
-  const { start, stop, take, browser } = setup();
+  const { s, start, stop, take, browser } = setup();
   const budget = gate<boolean>();
   take.mockImplementationOnce(budget.wait);
   const first = start();
@@ -225,6 +255,7 @@ it('serializes launches and cancels an opening while waiting for budget', async 
   await stop();
   budget.open(true);
   expect(await first).toEqual({ status: 'closed' });
+  expect(s.core.today('remoteBrowsers')).toBe(0);
   expect(browser.acquire).not.toHaveBeenCalled();
   expect(take).toHaveBeenCalledTimes(1);
 });
@@ -324,6 +355,7 @@ it('does not expose provider failures or retain a viewer after sign-out', async 
   const { s, start, browser } = setup();
   browser.view.mockRejectedValueOnce(new Error(viewer));
   expect(await start()).toEqual({ status: 'unavailable' });
+  expect(s.core.today('remoteBrowsers')).toBe(1);
   expect(browser.close).toHaveBeenCalledExactlyOnceWith('opaque-id');
   expect(JSON.stringify(s.world.logs)).not.toContain(viewer);
   expect(await start(other)).toHaveProperty('viewer');
