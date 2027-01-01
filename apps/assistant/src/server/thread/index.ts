@@ -253,7 +253,9 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
         const { pos, ...said } = saidOf(row);
         // A missing position may have held a change of mind.
         if (readingBefore !== undefined && pos !== readingBefore - kept.length - 1) break;
-        const short = cut(said.text, eachChars);
+        // Keep every position for gap detection, but only human words establish a reading.
+        const short =
+          readingBefore !== undefined && said.role === 'assistant' ? '' : cut(said.text, eachChars);
         room -= short.length;
         if (room < 0) break;
         kept.unshift({ ...said, text: short, ...(readingBefore === undefined ? {} : { pos }) });

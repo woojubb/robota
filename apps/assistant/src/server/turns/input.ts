@@ -30,7 +30,7 @@ export function createInput(core: ICore, ports: IPorts, store: TStore) {
     if (!reading) return;
     const turn = store.byId(id);
     if (!turn) return;
-    const { focus, locale, dates, datePos } = reading;
+    const { focus, locale, dates, intro, datePos } = reading;
     const { speech } = ports.profile.get();
     const voice = voiceFor({ locale, speech });
     ports.thread.take([only.pos], id);
@@ -39,11 +39,7 @@ export function createInput(core: ICore, ports: IPorts, store: TStore) {
       who: 'assistant',
       cause: 'answer',
       turn: id,
-      text: [
-        datePos ? voice.selectDate : dates.length ? voice.checkDate : voice.openReading,
-        voice[focus],
-        voice.refreshReading,
-      ].join(' '),
+      text: [voice[intro], voice[focus], voice.refreshReading].join(' '),
       cards: [{ kind: 'reading', focus, ...(datePos ? { datePos } : {}) }],
       deliver: { urgency: 'own' },
     });

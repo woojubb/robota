@@ -75,6 +75,94 @@ describe('a person requesting a reading from a specific site', () => {
     expect(thread.find(['2000'], 10)).toEqual([]);
   });
 
+  it('resumes an older human request after repeated refusals without reviving the old date', async () => {
+    const t = talk();
+    const { thread } = t.s.ports;
+    for (const [i, text] of [ko.original, ko.date, ko.delegate, ko.thisTime].entries()) {
+      const turn = 'old-' + i;
+      thread.add({ who: 'person', cause: 'said', turn, text });
+      thread.add({ who: 'assistant', cause: 'answer', turn, text: 'Site refused. '.repeat(200) });
+    }
+    await t.later(2 * 3_600_000);
+    t.s.restart();
+    await t.say(ko.thisTime);
+    const resumed = (await t.items()).at(-1);
+    expect(resumed?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
+    expect(resumed?.text).not.toContain('YYYY-MM-DD');
+    expect(t.s.ports.thread.find(['2000'], 10)).toEqual([]);
+    await t.say('1999-03-28');
+    const datePos = (await t.items()).at(-2)?.pos;
+    await t.say(ko.retryPolite);
+    const reply = (await t.items()).at(-1)!;
+    expect(reply.cards).toEqual([{ kind: 'reading', focus: 'love', datePos }]);
+    expect(t.s.ports.thread.readingDateAt(reply.pos, reply.id)).toBe('1999-03-28');
+    await t.later(30 * 60_000);
+    await t.say(ko.retryNow);
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
+    expect(t.seen.composed).toEqual([]);
+    expect(t.seen.calls).toEqual([]);
+  });
+
+  it('does not offer a delayed date written before an explicit renewal', async () => {
+    const t = talk();
+    await t.say(ko.original);
+    const at = t.s.world.now;
+    await t.later(2 * 3_600_000);
+    await t.say(ko.thisTime);
+    const body = { id: 'delayed-date', at: new Date(at).toISOString(), text: ko.date };
+    expect((await t.s.request('POST /messages', { body })).status).toBe(200);
+    await t.s.calm();
+    expect(t.seen.composed).toEqual([]);
+    expect(t.s.ports.thread.find(['2000'], 10)).toEqual([]);
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
+    await t.say(ko.again);
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
+    expect(t.s.ports.thread.find(['2000'], 10)).toEqual([]);
+  });
+
+  it('keeps a date sent after timeout private and explains how to resume before sharing', async () => {
+    const t = talk();
+    await t.say('Open Naver for my daily fortune');
+    await t.later(31 * 60_000);
+    await t.say('2000-02-29');
+    const reply = (await t.items()).at(-1);
+    expect(reply?.cards).toEqual([{ kind: 'reading', focus: 'daily' }]);
+    expect(reply?.text).toContain('try again');
+    expect(t.seen.composed).toEqual([]);
+    expect(t.s.ports.thread.find(['2000'], 10)).toEqual([]);
+    await t.say('Try again');
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'daily' }]);
+  });
+
+  it('does not prolong a date offer by repeatedly retrying before expiry', async () => {
+    const t = talk();
+    await t.say(ko.original);
+    await t.later(20 * 60_000);
+    await t.say(ko.date);
+    const datePos = (await t.items()).at(-2)?.pos;
+    await t.say(ko.thisTime);
+    const offer = (await t.items()).at(-1)!;
+    expect(offer.cards).toEqual([{ kind: 'reading', focus: 'love', datePos }]);
+    expect(t.s.ports.thread.readingDateAt(offer.pos, offer.id)).toBe('2000-02-29');
+    await t.later(10 * 60_000);
+    expect(t.s.ports.thread.readingDateAt(offer.pos, offer.id)).toBeUndefined();
+    await t.say(ko.retryPolite);
+    expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
+  });
+
+  it.each([ko.retryNo, ko.retryExtra, ko.wrong, ko.different, 'Do not try again.'])(
+    'does not resume across a cancellation or a change of task (%s)',
+    async (words) => {
+      const t = talk();
+      await t.say(ko.named);
+      await t.say(words);
+      expect(t.seen.composed.at(-1)?.words).toBe(words);
+      await t.say(ko.thisTime);
+      expect(t.seen.composed.at(-1)?.words).toBe(ko.thisTime);
+      expect((await t.items()).at(-1)?.cards).toBeUndefined();
+    },
+  );
+
   it('keeps the date out of the next platform request and recall after restart', async () => {
     const s = stage();
     let next = 0;
@@ -232,11 +320,24 @@ describe('a person requesting a reading from a specific site', () => {
     const t = talk({ locale: 'en' });
     await t.say('Open Naver for my daily fortune');
     expect((await t.items()).at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'daily' }]);
-    for (const words of [ko.follow, ko.direct, ko.renew, ko.again, 'Try again', ko.repeat]) {
+    for (const words of [
+      ko.follow,
+      ko.direct,
+      ko.renew,
+      ko.again,
+      'Try again',
+      ko.repeat,
+      ko.thisTime,
+      ko.retryPolite,
+      ko.retryNow,
+      'Could you try again?',
+      'Please what about my love life?',
+      ko.again,
+    ]) {
       await t.say(words);
       const reply = (await t.items()).at(-1);
       expect(reply?.cards).toEqual([{ kind: 'reading', focus: 'love' }]);
-      expect(reply?.text).toContain(words === 'Try again' ? 'love' : ko.love);
+      expect(reply?.text).toContain(/try again|love life/iu.test(words) ? 'love' : ko.love);
       expect(reply?.text).not.toMatch(/https:|copy|paste/iu);
     }
     expect(t.seen.calls).toEqual([]);
