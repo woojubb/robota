@@ -2,7 +2,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
-import type { TRemoteRequest } from '../../shared/remote-browser';
+import type { TReadingSelection, TRemoteRequest } from '../../shared/remote-browser';
 import { useDesk } from '../app/desk';
 import { fill, useLocale, useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
@@ -73,7 +73,7 @@ export function ReadingActions({
 
 export interface IReading {
   focus: TReading;
-  prefill: 'filled' | 'manual' | undefined;
+  prefill: TReadingSelection | undefined;
   answer: string;
   remember(text: string): void;
 }
@@ -154,6 +154,14 @@ export function ReadingHelp({
       if (current.current === request) current.current = undefined;
     }
   }
+  const selection = {
+    filled: t.dateSelected,
+    manual: t.dateManual,
+    loading: t.dateLoading,
+    changed: t.dateChanged,
+    unconfirmed: t.dateUnconfirmed,
+    unavailable: t.dateUnavailable,
+  } satisfies Record<TReadingSelection, string>;
   const messages = {
     pending: help.assist,
     noResult: t.noResult,
@@ -166,9 +174,7 @@ export function ReadingHelp({
   return (
     <>
       <section className="remote-help remote-reading">
-        {prefill && !answer ? (
-          <p role="status">{prefill === 'filled' ? t.dateSelected : t.dateUnconfirmed}</p>
-        ) : null}
+        {prefill && !answer ? <p role="status">{selection[prefill]}</p> : null}
         <div className="remote-help-actions">
           <p>{t.readingShare}</p>
           <Button kind="main" disabled={disabled} onClick={() => void read()}>

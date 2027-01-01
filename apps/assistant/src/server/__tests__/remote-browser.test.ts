@@ -25,6 +25,7 @@ function channel() {
     height: 1,
     afterCapture: () => {},
     onReady: () => {},
+    pending: 0,
     selected: true,
     links: [{ x: 0.5, y: 0.5, href: address.origin + '/news' }] as unknown,
     navigate: () => {
@@ -64,7 +65,9 @@ function channel() {
                           value: params.expression.includes('scrollBy') ? true : hook.links,
                         },
                       }
-                    : { result: { objectId: 'original' } }
+                    : hook.pending-- > 0
+                      ? { result: { value: 'loading' } }
+                      : { result: { objectId: 'original' } }
                   : method === 'Runtime.callFunctionOn'
                     ? { result: { value: hook.selected } }
                     : method === 'Page.navigate'
@@ -421,8 +424,8 @@ async function readingTab(page = readingURL()) {
 
 it('offers one date selection on a fresh requested tab without interpolating the date into code', async () => {
   const { select, called, socket } = await readingTab();
-  expect(await select()).toBe(true);
-  expect(await select()).toBe(false);
+  expect(await select()).toBe('filled');
+  expect(await select()).toBe('manual');
   const actions = socket.send.mock.calls
     .map(([raw]) => JSON.parse(raw))
     .filter(({ method }) => method === 'Runtime.callFunctionOn');
@@ -456,7 +459,7 @@ it.each(['other', 'date', 'extra', 'frame', 'loader', 'lease', 'signout', 'snaps
         async () => !loaded || reason !== 'signout',
         () => !loaded || reason !== 'lease',
       ),
-    ).toBe(false);
+    ).toBe(['lease', 'loader', 'frame', 'extra'].includes(reason) ? 'changed' : 'manual');
     expect(called).not.toContain('Runtime.callFunctionOn');
   },
 );
@@ -464,13 +467,13 @@ it.each(['other', 'date', 'extra', 'frame', 'loader', 'lease', 'signout', 'snaps
 it('never retries an unconfirmed selection or forwards browser diagnostics', async () => {
   const { select, called, hook } = await readingTab();
   hook.selected = false;
-  expect(await select()).toBe(false);
-  expect(await select()).toBe(false);
+  expect(await select()).toBe('unconfirmed');
+  expect(await select()).toBe('manual');
   expect(called.filter((method) => method === 'Runtime.callFunctionOn')).toHaveLength(1);
   const failed = await readingTab();
   failed.browser.connectSession.mockRejectedValueOnce(new Error('private'));
-  expect(await failed.select()).toBe(false);
-  expect(await failed.select()).toBe(false);
+  expect(await failed.select()).toBe('unavailable');
+  expect(await failed.select()).toBe('manual');
   expect(failed.browser.connectSession).toHaveBeenCalledOnce();
 });
 
@@ -487,7 +490,7 @@ it.each(['initial', 'unexpected'])(
       Object.defineProperty(tree, 'url', { get: () => sequence.shift() ?? readingURL().href });
       const result = select();
       await vi.runAllTimersAsync();
-      expect(await result).toBe(reason === 'initial');
+      expect(await result).toBe(reason === 'initial' ? 'filled' : 'changed');
       expect(called.filter((m) => m === 'Runtime.callFunctionOn')).toHaveLength(
         reason === 'initial' ? 1 : 0,
       );
@@ -495,5 +498,31 @@ it.each(['initial', 'unexpected'])(
     } finally {
       vi.useRealTimers();
     }
+  },
+);
+
+it.each(['empty', 'ready', 'navigated', 'ended'])(
+  'never repeats a dispatch while observing a late picker (%s)',
+  async (reason) => {
+    const { hook, select, called, tree, socket } = await readingTab();
+    hook.pending = reason === 'ready' ? 2 : 10;
+    let active = true;
+    hook.onReady = () => {
+      if (reason === 'navigated') tree.loaderId = 'replaced';
+      if (reason === 'ended') active = false;
+    };
+    expect(await select(undefined, current, () => active)).toBe(
+      reason === 'empty' ? 'loading' : reason === 'ready' ? 'filled' : 'changed',
+    );
+    expect(called.filter((m) => m === 'Runtime.callFunctionOn')).toHaveLength(
+      reason === 'ready' ? 1 : 0,
+    );
+    expect(called.filter((m) => m === 'Runtime.evaluate')).toHaveLength(
+      reason === 'empty' ? 5 : reason === 'ready' ? 3 : 1,
+    );
+    expect(called.filter((m) => m === 'Page.bringToFront')).toHaveLength(1);
+    for (const [raw] of socket.send.mock.calls)
+      if (JSON.parse(raw).method !== 'Runtime.callFunctionOn')
+        expect(raw).not.toContain('2000-02-29');
   },
 );

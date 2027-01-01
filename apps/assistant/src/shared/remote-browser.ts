@@ -26,8 +26,22 @@ export type TRemoteRequest =
   | { action: 'step'; control: string; run: string; ticket: string }
   | { action: 'pause'; control: string; run: string }
   | { action: 'stop'; control: string };
+/** Coarse picker outcomes only. The live page, chosen value and browser diagnostics stay private. */
+const SELECTIONS = [
+  'filled',
+  'manual',
+  'loading',
+  'changed',
+  'unconfirmed',
+  'unavailable',
+] as const;
+export type TReadingSelection = (typeof SELECTIONS)[number];
+export function readingSelection(value: unknown): TReadingSelection {
+  return SELECTIONS.find((choice) => choice === value) ?? 'manual';
+}
+
 export type TRemoteAnswer =
-  | { status: 'open'; viewer: string; remainingMs: number; prefill?: 'filled' | 'manual' }
+  | { status: 'open'; viewer: string; remainingMs: number; prefill?: TReadingSelection }
   | { status: 'captured'; frame: string; capture: IBrowserCapture }
   | { status: 'advised'; text: string; point?: { x: number; y: number } }
   | { status: 'interpreted'; text: string }

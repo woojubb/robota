@@ -12,7 +12,13 @@ import {
 import { flushSync } from 'react-dom';
 
 import { readingURL } from '../../shared/requested-site';
-import { REMOTE_MS, remoteAddress, viewerUrl } from '../../shared/remote-browser';
+import {
+  REMOTE_MS,
+  remoteAddress,
+  viewerUrl,
+  readingSelection,
+  type TReadingSelection,
+} from '../../shared/remote-browser';
 import { usePlace, type IPlace } from '../app/address';
 import { useVisible } from '../app/browser';
 import { useDesk } from '../app/desk';
@@ -44,7 +50,7 @@ type TStage =
   | 'starting'
   | 'stopping'
   | TProblem
-  | { viewer: string; expires: number; control: string; prefill?: 'filled' | 'manual' };
+  | { viewer: string; expires: number; control: string; prefill?: TReadingSelection };
 
 /** Keep the signed URL solely on this short-lived frame, separate from chat and the page address. */
 function Live({
@@ -206,8 +212,12 @@ function Session({ url, address, local, reading, close, launch, retireDate }: IS
         await end('unavailable');
         return;
       }
-      const prefill = result.prefill === 'filled' ? 'filled' : 'manual';
-      setStage({ viewer, expires, control, ...(ref ? { prefill } : {}) });
+      setStage({
+        viewer,
+        expires,
+        control,
+        ...(ref ? { prefill: readingSelection(result.prefill) } : {}),
+      });
     } catch {
       // A lost reply does not prove that a new browser was never opened.
       if (active.current === control) await end('unavailable');

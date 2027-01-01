@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import type { TReadingSelection } from '../../../shared/remote-browser';
 import { readingURL, READING_CONTEXT_MS } from '../../../shared/requested-site';
 import type { IStart } from '../../../shared/contract';
 import ko from '../../agent/__fixtures__/requested-site.json';
@@ -18,8 +19,12 @@ async function setup() {
     click: vi.fn(),
     close: vi.fn(async () => undefined),
     fillReadingDate: vi.fn(
-      async (_tab: string, _date: string, check: () => Promise<boolean>, active: () => boolean) =>
-        (await check()) && active(),
+      async (
+        _tab: string,
+        _date: string,
+        check: () => Promise<boolean>,
+        active: () => boolean,
+      ): Promise<TReadingSelection> => ((await check()) && active() ? 'filled' : 'manual'),
     ),
   };
   const s = stage({ host: { remoteBrowser: browser, sessionCurrent: current } });
@@ -104,16 +109,27 @@ it.each(['hush', 'delete', 'change', 'expiry', 'logout'])(
   },
 );
 
-it('keeps a usable viewer when the page does not match and never retries a selection', async () => {
-  const { browser, open } = await setup();
-  browser.fillReadingDate.mockResolvedValueOnce(false);
-  expect((await open()).body).toMatchObject({
-    status: 'open',
-    viewer: 'viewer',
-    prefill: 'manual',
-  });
-  expect(browser.fillReadingDate).toHaveBeenCalledOnce();
-});
+it.each(['manual', 'loading', 'changed', 'unconfirmed', 'unavailable'] as const)(
+  'keeps the viewer usable and reports %s without retrying selection',
+  async (outcome) => {
+    const { browser, open } = await setup();
+    browser.fillReadingDate.mockResolvedValueOnce(outcome);
+    expect((await open()).body).toMatchObject({ status: 'open', viewer: 'viewer', prefill: outcome });
+    expect(browser.fillReadingDate).toHaveBeenCalledOnce();
+  },
+);
+
+it.each([true, false, undefined, 'private diagnostic', { result: 'filled', text: 'private diagnostic' }])(
+  'falls back to manual entry for unrecognized or legacy outcomes (%j)',
+  async (outcome) => {
+    const { s, browser, open } = await setup();
+    browser.fillReadingDate.mockResolvedValueOnce(outcome as TReadingSelection);
+    const { body } = await open();
+    expect(body).toMatchObject({ status: 'open', viewer: 'viewer', prefill: 'manual' });
+    expect(JSON.stringify([body, s.world.logs])).not.toContain('private diagnostic');
+    expect(browser.fillReadingDate).toHaveBeenCalledOnce();
+  },
+);
 
 it('does not hand out a viewer or allow a late selection after stop', async () => {
   const { s, browser, open } = await setup();
@@ -121,7 +137,7 @@ it('does not hand out a viewer or allow a late selection after stop', async () =
     await s.request(route, { body: { action: 'stop', control } });
     expect(await check()).toBe(false);
     expect(active()).toBe(false);
-    return true;
+    return 'filled';
   });
   expect((await open()).body).toEqual({ status: 'closed' });
   expect(browser.fillReadingDate).toHaveBeenCalledOnce();

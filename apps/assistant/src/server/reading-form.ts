@@ -1,7 +1,9 @@
+import type { TReadingSelection } from '../shared/remote-browser';
 import { readingURL } from '../shared/requested-site';
 import type { INavigationMethods } from './remote-navigation';
 
 export interface IReadingMethods extends INavigationMethods {
+  'Page.bringToFront': unknown;
   'Page.getFrameTree': {
     frameTree: { frame: { id: string; loaderId: string; url: string; urlFragment?: string } };
   };
@@ -25,15 +27,26 @@ const READY = String.raw`new Promise(resolve => {
     document.removeEventListener('DOMContentLoaded', check);
     resolve(node);
   };
+  // The public HTML can render empty lists. The site then populates the three
+  // lists, selected options and visible label in separate updates.
   const check = () => {
     if (document.readyState === 'loading') return;
     const picker = document.querySelector('section._fortune ._dateCustomSelect');
-    if (picker?.querySelectorAll('ul._ul li[aria-selected="true"]').length === 3)
-      finish(picker.querySelector(':scope > a._trigger'));
+    const trigger = picker?.querySelector(':scope > a._trigger');
+    if (!trigger) return;
+    const lists = picker.querySelectorAll('ul._ul');
+    if (lists.length !== 3) return;
+    const selected = Array.from(lists, l => l.querySelector('li[aria-selected="true"] > a.link')?.textContent.trim());
+    if (selected.some(value => !value || !/^\d{1,4}$/.test(value))) return;
+    const [year,month,day] = selected.map(Number);
+    if (lists[0].children.length < year - 1940 + 1 || lists[1].children.length < 12 ||
+        lists[2].children.length < new Date(Date.UTC(year,month,0)).getUTCDate()) return;
+    const caption = trigger.textContent.replace(/\s+/gu, '').match(/^\uc0dd\ub144\uc6d4\uc77c(\d{4})\ub144(\d{1,2})\uc6d4(\d{1,2})\uc77c$/u);
+    if (caption && selected.every((value,i) => Number(value) === Number(caption[i+1]))) finish(trigger);
   };
-  const timer = setTimeout(() => finish(null), 2500);
+  const timer = setTimeout(() => finish('loading'), 1800);
   const observer = new MutationObserver(check);
-  observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
+  observer.observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-selected'] });
   document.addEventListener('DOMContentLoaded', check);
   check();
 })`;
@@ -71,15 +84,17 @@ const SELECT = String.raw`function(expected, date) {
   const selected = list => label(one(list, 'li.item._li[role="tab"][aria-selected="true"] > a.link'));
   const expanded = () => trigger.getAttribute('aria-expanded') === 'true';
   const lists = () => box.querySelectorAll('ul.lst_item._ul[role="tablist"]');
-  const matches = ([y, m, d]) => label(trigger) ===
-    '\uc0dd\ub144\uc6d4\uc77c' + y + '\ub144' + m + '\uc6d4' + d + '\uc77c';
-  if (!valid() || expanded() || lists().length !== 3) return false;
+  const matches = values => {
+    const caption = label(trigger).match(/^\uc0dd\ub144\uc6d4\uc77c(\d{4})\ub144(\d{1,2})\uc6d4(\d{1,2})\uc77c$/u);
+    return caption && values.every((value,i) => Number(value) === Number(caption[i+1]));
+  };
+  if (!valid() || expanded() || lists().length !== 3) return 'changed';
   const initial = Array.from(lists(), selected);
-  if (!matches(initial)) return false;
+  if (!matches(initial)) return 'changed';
   const [y, m, d] = initial.map(Number);
   // Site and browser may use different time zones near midnight.
   const today = Math.floor(Date.now() / 86400000);
-  if (!(Math.abs(Date.UTC(y, m - 1, d) / 86400000 - today) <= 1)) return false;
+  if (!(Math.abs(Date.UTC(y, m - 1, d) / 86400000 - today) <= 1)) return 'changed';
   const wanted = date.split('-').map(n => String(Number(n)));
   const choices = i => {
     const list = lists()[i];
@@ -95,8 +110,8 @@ const SELECT = String.raw`function(expected, date) {
     return values;
   };
   // Wait to look up the requested day until the site has adjusted the month length.
-  if (!choices(0)?.has(wanted[0]) || !choices(1)?.has(wanted[1]) || !choices(2)) return false;
-  if (!click(trigger)) return false;
+  if (!choices(0)?.has(wanted[0]) || !choices(1)?.has(wanted[1]) || !choices(2)) return 'changed';
+  if (!click(trigger)) return 'changed';
   for (let i = 0; i < 3; i++) {
     if (!valid() || !expanded() || lists().length !== 3) return false;
     const link = choices(i)?.get(wanted[i]);
@@ -112,17 +127,17 @@ export async function fillDate(
   date: string,
   current: () => Promise<boolean>,
   active: () => boolean,
-) {
+): Promise<TReadingSelection> {
   const expected = readingURL().href;
   const top = async () => (await send('Page.getFrameTree')).frameTree.frame;
   // A new target can be visible before its first navigation commits. Never wait out
   // a different destination, switch frames or repeat an attempted edit.
   let original = await top();
   for (let n = 0; n < 15 && original.url === 'about:blank'; n++) {
-    if (!original.id || original.urlFragment || !active()) return false;
+    if (!original.id || original.urlFragment || !active()) return 'changed';
     await new Promise((resolve) => setTimeout(resolve, 100));
     const next = await top();
-    if (next.id !== original.id) return false;
+    if (next.id !== original.id) return 'changed';
     original = next;
   }
   if (
@@ -131,7 +146,7 @@ export async function fillDate(
     original.urlFragment ||
     original.url.replace('%20', '+') !== expected
   )
-    return false;
+    return 'changed';
   const unchanged = async () => {
     const frame = await top();
     return (
@@ -141,32 +156,43 @@ export async function fillDate(
       frame.url.replace(/#$/, '').replace('%20', '+') === expected
     );
   };
+  // An unshown background target may defer the scripts that build the controls.
+  if (!active()) return 'manual';
+  await send('Page.bringToFront');
+  if (!(await unchanged()) || !active()) return 'changed';
   const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: original.id });
-  if (!Number.isSafeInteger(executionContextId) || executionContextId <= 0) return false;
-  const ready = await send('Runtime.evaluate', {
-    contextId: executionContextId,
-    expression: READY,
-    returnByValue: false,
-    awaitPromise: true,
-    silent: true,
-    timeout: 3000,
-  });
-  const objectId = ready.result.objectId;
-  if (
-    typeof objectId !== 'string' ||
-    !objectId ||
-    ready.exceptionDetails ||
-    !(await unchanged()) ||
-    !(await current()) ||
-    !active()
-  )
-    return false;
-  const { result, exceptionDetails } = await send('Runtime.callFunctionOn', {
-    objectId,
-    functionDeclaration: SELECT,
-    arguments: [{ value: expected }, { value: date }],
-    returnByValue: true,
-    silent: true,
-  });
-  return !exceptionDetails && result.value === true && (await unchanged()) && active();
+  if (!Number.isSafeInteger(executionContextId) || executionContextId <= 0) return 'changed';
+  // Observe only. Each observation fits inside one socket command. Between windows
+  // verify the document and lease. A dispatch is never retried, even on reply loss.
+  for (let window = 0; window < 5; window++) {
+    const ready = await send('Runtime.evaluate', {
+      contextId: executionContextId,
+      expression: READY,
+      returnByValue: false,
+      awaitPromise: true,
+      silent: true,
+      timeout: 3000,
+    });
+    if (ready.exceptionDetails) return 'unavailable';
+    if (!active() || !(await unchanged())) return 'changed';
+    if (ready.result.value === 'loading') continue;
+    const objectId = ready.result.objectId;
+    if (typeof objectId !== 'string' || !objectId) return 'changed';
+    if (!(await current()) || !active()) return 'manual';
+    try {
+      const { result, exceptionDetails } = await send('Runtime.callFunctionOn', {
+        objectId,
+        functionDeclaration: SELECT,
+        arguments: [{ value: expected }, { value: date }],
+        returnByValue: true,
+        silent: true,
+      });
+      if (exceptionDetails || !(await unchanged()) || !active()) return 'unconfirmed';
+      if (result.value === 'changed') return 'changed';
+      return result.value === true ? 'filled' : 'unconfirmed';
+    } catch {
+      return 'unconfirmed';
+    }
+  }
+  return 'loading';
 }
