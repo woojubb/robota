@@ -68,7 +68,8 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   without substituting a prediction or web results. A local reading, including relationship guidance,
   is entertainment for the person's local day. Never substitute it for a requested site or a passage
   the person shared. A supported single human-only search gets an action card for the fixed
-  public topic. A short follow-up can carry the site and focus. A standalone date in that exchange
+  public topic. Only an unbroken chain of human follow-ups carries the site and focus. An explicit
+  retry can renew that topic after expiry, never the prior date. A standalone date in that exchange
   stays in the conversation and out of ordinary model history and recall. Only the latest, recent
   card can offer to select that date on opening the site. The person reviews the value and chooses
   whether to share it. The site can see the selection before submission. The fixed picker operates
