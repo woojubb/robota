@@ -1,7 +1,14 @@
 /** A person alone can start a private tab. Only its opaque shutdown reference is durable. */
 import { numberOf, textOf, within } from '@robota-sdk/service-kit';
 
-import { REMOTE_MS, UUID, remoteAddress, type TRemoteAnswer } from '../../shared/remote-browser';
+import {
+  REMOTE_MS,
+  UUID,
+  readingSelection,
+  remoteAddress,
+  type TReadingSelection,
+  type TRemoteAnswer,
+} from '../../shared/remote-browser';
 import { readingURL } from '../../shared/requested-site';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
@@ -188,14 +195,14 @@ export function createControl(core: ICore, host: IHost, dateFor: IThread['readin
       const viewer = await browser.view(id, url);
       if (!current() || !(await host.sessionCurrent(key.session)) || !current())
         return { status: 'closed' };
-      let prefill: 'filled' | 'manual' | undefined;
+      let prefill: TReadingSelection | undefined;
       if (reading) {
         if (!date || !eligible()) return { status: 'closed' };
         const authorize = async () =>
           eligible() && !!(await host.sessionCurrent?.(key.session)) && eligible();
-        const filled = await browser.fillReadingDate?.(id, date, authorize, eligible);
+        const selection = await browser.fillReadingDate?.(id, date, authorize, eligible);
         if (!(await authorize()) || !eligible()) return { status: 'closed' };
-        prefill = filled ? 'filled' : 'manual';
+        prefill = readingSelection(selection);
       }
       // A restart retains only the shutdown reference. Resuming visual access needs
       // a newly issued, authenticated viewer for which the exact target is known.

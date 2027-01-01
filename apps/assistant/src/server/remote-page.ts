@@ -1,3 +1,4 @@
+import type { TReadingSelection } from '../shared/remote-browser';
 import { readingDate, readingURL } from '../shared/requested-site';
 import { fillDate, type IReadingMethods } from './reading-form';
 import { pointIn } from '../shared/browser-point';
@@ -184,16 +185,20 @@ export function remotePage(
       ended = true;
       previous = undefined;
     },
-    async fillReadingDate(date: string, current: () => Promise<boolean>, active: () => boolean) {
-      if (ended || !freshReading) return false;
+    async fillReadingDate(
+      date: string,
+      current: () => Promise<boolean>,
+      active: () => boolean,
+    ): Promise<TReadingSelection> {
+      if (ended || !freshReading) return 'manual';
       freshReading = false;
       try {
         if (readingDate(date) !== date || !active() || !(await current()) || ended || !active())
-          return false;
+          return 'manual';
         return await connected((send) => fillDate(send, date, current, () => !ended && active()));
       } catch {
-        // No retry. The person can review an uncertain selection on the live page.
-        return false;
+        // A transport failure cannot establish a selection.
+        return 'unavailable';
       }
     },
     async snapshot() {

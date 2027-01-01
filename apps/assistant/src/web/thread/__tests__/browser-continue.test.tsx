@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { capture } from '../../../shared/__tests__/browser-capture';
 import { LOCALES, type IBrowserFrame } from '../../../shared/contract';
+import type { TReadingSelection } from '../../../shared/remote-browser';
 import { standInBrowser } from '../../app/__tests__/browser';
 import { item, profile } from '../../app/__tests__/person';
 import { Shell } from '../../app/Shell';
@@ -385,33 +386,47 @@ it('offers only a recent person date until a newer message, deletion or expiry',
   expect(calls).toEqual([]);
 });
 
-it.each(['manual', undefined] as const)(
-  'keeps manual entry available without confirmation (%s)',
-  async (prefill) => {
-    vi.setSystemTime(new Date(reply.at));
-    const { calls } = renderOnDesk(
-      <Shell />,
-      { items: [date, reply] },
-      {
-        'POST /remote-browser': ({ body }) =>
-          (body as { action: string }).action === 'start'
-            ? { ...open, ...(prefill ? { prefill } : {}) }
-            : { status: 'closed' },
-      },
-    );
-    await act(async () => fireEvent.click(button(fill(t.remote.selectDate, { date: date.text }))));
-    expect(screen.getByText(t.remote.dateUnconfirmed)).toBeTruthy();
-    expect(screen.queryByText(t.remote.dateSelected)).toBeNull();
-    expect(calls).toHaveLength(1);
-    await act(async () => fireEvent.click(button(t.remote.end)));
-    await act(async () => fireEvent.click(button(t.remote.manualDate)));
-    expect(calls).toHaveLength(3);
-    expect(calls[2]?.body).not.toHaveProperty('readingAt');
-    expect(calls[2]?.body).not.toHaveProperty('readingId');
-    expect(screen.queryByText(t.remote.dateUnconfirmed)).toBeNull();
-    expect(screen.queryByText(t.remote.dateSelected)).toBeNull();
-  },
-);
+for (const locale of LOCALES)
+  it.each([
+    ['loading', 'dateLoading'],
+    ['changed', 'dateChanged'],
+    ['unconfirmed', 'dateUnconfirmed'],
+    ['unavailable', 'dateUnavailable'],
+    ['manual', 'dateManual'],
+    [undefined, 'dateManual'],
+    ['constructor', 'dateManual'],
+  ] as const)(
+    `explains %s in ${locale} without replaying the date selection or sharing a screen`,
+    async (prefill, message) => {
+      vi.setSystemTime(new Date(reply.at));
+      const labels = words[locale].remote;
+      const { calls } = renderOnDesk(
+        <Shell />,
+        { items: [date, reply] },
+        {
+          'POST /remote-browser': ({ body }) =>
+            (body as { action: string }).action === 'start'
+              ? { ...open, ...(prefill ? { prefill: prefill as TReadingSelection } : {}) }
+              : { status: 'closed' },
+        },
+        locale,
+      );
+      await act(async () => fireEvent.click(button(fill(labels.selectDate, { date: date.text }))));
+      if (prefill !== 'unconfirmed') expect(screen.queryByText(labels.dateUnconfirmed)).toBeNull();
+      expect(screen.getByText(labels[message])).toBeTruthy();
+      expect(screen.queryByText(labels.dateSelected)).toBeNull();
+      fireEvent.load(screen.getByTitle(labels.viewer));
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(calls).toHaveLength(1);
+      await act(async () => fireEvent.click(button(labels.end)));
+      await act(async () => fireEvent.click(button(labels.manualDate)));
+      expect(calls).toHaveLength(3);
+      expect(calls[2]?.body).not.toHaveProperty('readingAt');
+      expect(calls[2]?.body).not.toHaveProperty('readingId');
+      expect(screen.queryByText(labels[message])).toBeNull();
+      expect(screen.queryByText(labels.dateSelected)).toBeNull();
+    },
+  );
 
 it('retires the date offer when the server no longer recognizes the reference', async () => {
   vi.setSystemTime(new Date(reply.at));
