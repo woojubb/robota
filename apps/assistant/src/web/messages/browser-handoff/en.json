@@ -60,6 +60,9 @@
     "readDaily": "Explain visible fortune",
     "readingShare": "Scroll to the result and hide personal details. Asking AI shares the full remote screen once. The answer stays in this view only.",
     "readingResult": "AI interpretation of your screen · Not saved in chat",
+    "readingIncomplete": "The AI reached its output limit before finishing. You can still read the original below.",
+    "readingRejected": "We could not verify the AI reply as an explanation of the requested result. You can still read the original below.",
+    "readingFailed": "The AI explanation could not be retrieved. You can still read the original below.",
     "noResult": "The requested result is not clear on this screen. Scroll to that section and try again."
   },
   "help": {

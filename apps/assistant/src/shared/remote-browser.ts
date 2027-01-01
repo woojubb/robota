@@ -55,7 +55,8 @@ export type TRemoteAnswer =
   | { status: 'manual'; text?: string }
   | { status: 'paused' }
   | { status: 'limit'; scope?: 'person' | 'service' }
-  | { status: 'stale' | 'closed' | 'busy' | 'unavailable' };
+  | { status: 'unavailable'; reason?: 'incomplete' | 'rejected' | 'model' }
+  | { status: 'stale' | 'closed' | 'busy' };
 
 /** Accept the reviewed web address only. Payments and control-plane hosts stay local. */
 export function remoteAddress(raw: unknown): URL | undefined {

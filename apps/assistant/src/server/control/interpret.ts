@@ -28,7 +28,7 @@ Otherwise return only {"result":"${focus}","text":"brief explanation"} in ${loca
   );
   if (typeof reply !== 'string') return reply;
   // Never publish free-form output, a mismatched section or a proposed browser action.
-  const invalid = { status: 'unavailable' } as const;
+  const invalid = { status: 'unavailable', reason: 'rejected' } as const;
   if (reply.length > 4096) return invalid;
   let data: unknown;
   try {

@@ -10,7 +10,17 @@ import { words } from '../messages/browser-handoff';
 import { Button } from '../ui';
 
 export type TReading = Extract<TRemoteRequest, { action: 'interpret' }>['focus'];
-type TNotice = 'pending' | 'closed' | 'noResult' | 'busy' | 'unavailable' | 'limit' | 'uncertain';
+type TNotice =
+  | 'incomplete'
+  | 'rejected'
+  | 'model'
+  | 'pending'
+  | 'closed'
+  | 'noResult'
+  | 'busy'
+  | 'unavailable'
+  | 'limit'
+  | 'uncertain';
 
 export interface IReadingChoice extends IReadingBirth {
   readingAt: number;
@@ -161,12 +171,18 @@ export function ReadingHelp({
       if (status === 'interpreted' && typeof result.text === 'string' && result.text.trim()) {
         remember(result.text.trim());
         setNotice(undefined);
+      } else if (status === 'unavailable') {
+        const { reason } = result;
+        setNotice(
+          reason === 'incomplete' || reason === 'rejected' || reason === 'model'
+            ? reason
+            : 'unavailable',
+        );
       } else if (
         status === 'noResult' ||
         status === 'limit' ||
         status === 'closed' ||
-        status === 'busy' ||
-        status === 'unavailable'
+        status === 'busy'
       ) {
         setNotice(status);
       } else {
@@ -190,6 +206,9 @@ export function ReadingHelp({
   const messages = {
     pending: help.assist,
     noResult: t.noResult,
+    incomplete: t.readingIncomplete,
+    rejected: t.readingRejected,
+    model: t.readingFailed,
     uncertain: help.captureUncertain,
     busy: help.busy,
     unavailable: help.unavailable,

@@ -1,3 +1,4 @@
+import { estimateTokens, MAX_RUN_OUTPUT_TOKENS } from '@robota-sdk/agent-platform-robota/contract';
 import { expect, it, vi } from 'vitest';
 
 import { capture } from '../../../shared/__tests__/browser-capture';
@@ -54,8 +55,16 @@ it.each([
       instructions: expect.stringContaining(language),
       visualInput: capture,
       maxModelCalls: 1,
-      maxOutputTokens: expect.any(Number),
+      maxOutputTokens: MAX_RUN_OUTPUT_TOKENS,
     });
+    expect(s.world.reserved).toEqual([
+      {
+        run: put.mock.calls[0][0],
+        lane: 'asked',
+        searches: 0,
+        units: estimateTokens(JSON.stringify(body.request)) + MAX_RUN_OUTPUT_TOKENS,
+      },
+    ]);
     const persisted = s.sql
       .all("SELECT name FROM sqlite_master WHERE type='table'")
       .map(({ name }) => s.sql.all('SELECT * FROM ' + String(name)));
@@ -75,9 +84,28 @@ it.each([
 ] as const)('does not present unsupported output %j as a reading', async (answer, status) => {
   const { s, send, browser } = await setup();
   s.platform.state.script = () => [{ output: JSON.stringify(answer) }];
-  expect(await send(read)).toEqual({ status });
+  expect(await send(read)).toEqual(
+    status === 'unavailable' ? { status, reason: 'rejected' } : { status },
+  );
   expect(browser.click).not.toHaveBeenCalled();
 });
+
+it.each([
+  [{ fail: 'failed', reason: 'agent.run/output-limit' }, 'incomplete'],
+  [{ output: JSON.stringify(result), cut: true }, 'incomplete'],
+  [{ fail: 'unavailable', reason: 'private-provider-detail' }, 'model'],
+] as const)(
+  'reports a bounded reason for %j without a second capture or call',
+  async (response, reason) => {
+    const { s, send, browser, put } = await setup();
+    s.platform.state.script = () => [response];
+    expect(await send(read)).toEqual({ status: 'unavailable', reason });
+    expect(await send(read)).toEqual({ status: 'stale' });
+    expect(browser.snapshot).toHaveBeenCalledTimes(1);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(s.world.logs)).not.toContain('private-provider-detail');
+  },
+);
 
 it('refuses unreviewed destinations, other logins and arbitrary inputs before capture', async () => {
   for (const address of ['https://example.org/', url + '&page=2']) {
