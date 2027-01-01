@@ -133,15 +133,21 @@ export async function fillDate(
   // A new target can be visible before its first navigation commits. Never wait out
   // a different destination, switch frames or repeat an attempted edit.
   let original = await top();
-  for (let n = 0; n < 15 && original.url === 'about:blank'; n++) {
-    if (!original.id || original.urlFragment || !active()) return 'changed';
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  if (!original.id || original.urlFragment || !active()) return 'changed';
+  // A fresh target can report an empty URL before even about:blank. Activate
+  // the target first so background throttling cannot stall its initial load.
+  await send('Page.bringToFront');
+  const deadline = Date.now() + 5_000;
+  while (original.url === '' || original.url === 'about:blank') {
+    if (original.urlFragment || !active()) return 'changed';
+    if (Date.now() >= deadline) return 'loading';
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    if (!active()) return 'changed';
     const next = await top();
     if (next.id !== original.id) return 'changed';
     original = next;
   }
   if (
-    !original.id ||
     !original.loaderId ||
     original.urlFragment ||
     original.url.replace('%20', '+') !== expected
@@ -156,9 +162,6 @@ export async function fillDate(
       frame.url.replace(/#$/, '').replace('%20', '+') === expected
     );
   };
-  // An unshown background target may defer the scripts that build the controls.
-  if (!active()) return 'manual';
-  await send('Page.bringToFront');
   if (!(await unchanged()) || !active()) return 'changed';
   const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: original.id });
   if (!Number.isSafeInteger(executionContextId) || executionContextId <= 0) return 'changed';

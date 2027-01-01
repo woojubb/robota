@@ -526,3 +526,38 @@ it.each(['empty', 'ready', 'navigated', 'ended'])(
         expect(raw).not.toContain('2000-02-29');
   },
 );
+
+it.each(['committed', 'timeout', 'cancelled', 'replaced', 'redirected', 'missing loader'])(
+  'keeps a new target private until its first navigation commits (%s)',
+  async (reason) => {
+    vi.useFakeTimers();
+    try {
+      const { select, tree, called, socket } = await readingTab();
+      const url = tree.url;
+      tree.url = '';
+      tree.loaderId = '';
+      let held = true;
+      const result = select(undefined, current, () => held);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(called).toContain('Page.bringToFront');
+      if (reason === 'cancelled') held = false;
+      if (reason === 'replaced') tree.id = 'other';
+      tree.url = reason === 'redirected' ? 'https://elsewhere.example/' : 'about:blank';
+      await vi.advanceTimersByTimeAsync(1800);
+      expect(called).not.toContain('Runtime.evaluate');
+      expect(JSON.stringify(socket.send.mock.calls)).not.toContain('2000-02-29');
+      if (reason !== 'timeout') tree.url = url;
+      if (reason !== 'missing loader') tree.loaderId = 'committed';
+      await vi.runAllTimersAsync();
+      expect(await result).toBe(
+        reason === 'committed' ? 'filled' : reason === 'timeout' ? 'loading' : 'changed',
+      );
+      expect(called.filter((m) => m === 'Runtime.callFunctionOn')).toHaveLength(
+        reason === 'committed' ? 1 : 0,
+      );
+      expect(called).not.toContain('Page.navigate');
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
