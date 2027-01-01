@@ -98,7 +98,13 @@ it('keeps the current private browser manual until the person requests a snapsho
 
 it('offers an automatic task without taking a screenshot or sending the draft', async () => {
   const { calls, current } = await opened();
-  expect(button('Start AI').disabled).toBe(true);
+  expect(screen.getByRole('region', { name: words.en.task.title })).toBeTruthy();
+  const start = screen.getByRole('button', {
+    name: words.en.task.start,
+    description: words.en.task.notice,
+  });
+  expect(start.getAttribute('aria-disabled')).toBe('true');
+  await tap(words.en.task.start);
   expect(calls).toHaveLength(1);
   expect(current.hasAttribute('inert')).toBe(false);
 });

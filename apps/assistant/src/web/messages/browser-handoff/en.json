@@ -60,10 +60,12 @@
     "readDaily": "Explain visible fortune",
     "readingShare": "Scroll to the result and hide personal details. Asking AI shares the full remote screen once. The answer stays in this view only.",
     "readingResult": "AI interpretation of your screen · Not saved in chat",
-    "readingIncomplete": "The AI reached its output limit before finishing. You can still read the original below.",
-    "readingRejected": "We could not verify the AI reply as an explanation of the requested result. You can still read the original below.",
-    "readingFailed": "The AI explanation could not be retrieved. You can still read the original below.",
-    "noResult": "The requested result is not clear on this screen. Scroll to that section and try again."
+    "readingIncomplete": "The AI reached its output limit before finishing. You can still read the original in the remote tab.",
+    "readingRejected": "We could not verify the AI reply as an explanation of the requested result. You can still read the original in the remote tab.",
+    "readingFailed": "The AI explanation could not be retrieved. You can still read the original in the remote tab.",
+    "noResult": "The requested result is not clear on this screen. Scroll to that section and try again.",
+    "loveTitle": "Love reading",
+    "dailyTitle": "Daily reading"
   },
   "help": {
     "title": "Review the screen",
@@ -90,6 +92,7 @@
     "captureUncertain": "The capture may still be running. Input is locked to protect what you type. End this session."
   },
   "task": {
+    "title": "Browser assistant",
     "goal": "What should AI find on this site?",
     "example": "Find the opening hours for Saturday",
     "notice": "AI sees each screen and can follow links and scroll automatically. Take over to sign in. Hide readable passwords and codes before resuming.",

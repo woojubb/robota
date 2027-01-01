@@ -1,5 +1,6 @@
 /** Keep private review state local to the live tab. Never queue a request or replay a click. */
 import { validBrowserCapture } from '@robota-sdk/agent-platform-robota/contract';
+import { Action } from '@robota-sdk/product-design';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -8,9 +9,10 @@ import type { TRemoteAnswer, TRemoteRequest } from '../../shared/remote-browser'
 import { useDesk } from '../app/desk';
 import { fill, useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
-import { Button, TextArea } from '../ui';
+import { Button, Icon, TextArea } from '../ui';
 import { BrowserPicture } from '../ui/BrowserPicture';
 import { RemoteTask } from './RemoteTask';
+import { ViewerPanel } from './ViewerPanel';
 
 type TTask = Extract<TRemoteRequest, { action: 'snapshot' | 'assist' | 'click' }>;
 type TShot = Extract<TRemoteAnswer, { status: 'captured' }>;
@@ -143,13 +145,16 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
   const reviewing = !!shot || !!pending;
   return (
     <>
-      <section className="remote-help" aria-label={t.title}>
+      <ViewerPanel
+        title={reviewing ? t.title : labels.task.title}
+        stage={pending ?? notice ?? (advice ? 'advice' : following ? 'following' : undefined)}
+      >
         {notice ? <p role={notice === 'clicked' ? 'status' : 'alert'}>{t[notice]}</p> : null}
         {!locked &&
           (reviewing ? (
             <>
-              <div className="remote-help-actions">
-                <strong role="status">{pending ? t[pending] : t.title}</strong>
+              <div className="remote-review-actions">
+                {pending ? <strong role="status">{t[pending]}</strong> : null}
                 {!touchingTab ? <Button onClick={() => reset()}>{t.resume}</Button> : null}
               </div>
               {shot && !touchingTab ? (
@@ -239,12 +244,16 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
                 follow(active);
               }}
             >
-              <Button onClick={() => void run({ action: 'snapshot', control })} disabled={loading}>
-                {t.capture}
-              </Button>
+              <Action
+                label={t.capture}
+                size="lg"
+                icon={<Icon name="screen" />}
+                onClick={() => void run({ action: 'snapshot', control })}
+                isDisabled={loading}
+              />
             </RemoteTask>
           ))}
-      </section>
+      </ViewerPanel>
       {children(reviewing || locked || following, following)}
     </>
   );

@@ -25,7 +25,7 @@ import { useVisible } from '../app/browser';
 import { useDesk } from '../app/desk';
 import { fill, useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
-import { Button, Dialog } from '../ui';
+import { Button, Dialog, Icon } from '../ui';
 import {
   ReadingActions,
   ReadingHelp,
@@ -105,14 +105,25 @@ function Live({
   return (
     <div className="remote-live">
       <div className="remote-toolbar">
+        <Icon name="globe" />
+        <strong aria-hidden="true">{t.title}</strong>
         <div className="remote-origin">
           <span>{t.startingSite}</span>
-          <strong dir="ltr">{origin}</strong>
+          <bdi dir="ltr" title={origin}>
+            {origin}
+          </bdi>
         </div>
-        <span role="timer" aria-label={t.remaining} dir="ltr">
+        <span
+          role="timer"
+          aria-label={t.remaining}
+          dir="ltr"
+          data-ending={seconds <= 30 ? '' : undefined}
+        >
+          <Icon name="clock" />
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </span>
         <Button data-first="" kind="danger" onClick={end}>
+          <Icon name="power" />
           {t.end}
         </Button>
       </div>
