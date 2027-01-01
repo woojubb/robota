@@ -57,6 +57,23 @@ describe('a person requesting a reading from a specific site', () => {
     expect(JSON.stringify(t.seen.composed)).not.toContain('2000');
   });
 
+  it.each([ko.solarBirth, '2000-02-29 1:05 PM', '2000-02-29 13:05 female'])(
+    'previews a supported calendar and time without sending the reply to the model (%s)',
+    async (value) => {
+      const t = talk();
+      await t.say(ko.named);
+      await t.say(value);
+      const items = await t.items();
+      const datePos = items.at(-2)?.pos;
+      expect(datePos).toBeDefined();
+      expect(items.at(-1)?.cards).toEqual([{ kind: 'reading', focus: 'love', datePos }]);
+      expect(t.seen.composed).toEqual([]);
+      expect(t.s.ports.thread.find(['2000'], 10)).toEqual([]);
+      await t.say('Another topic');
+      expect(JSON.stringify(t.seen.composed)).not.toContain(value);
+    },
+  );
+
   it('recovers a timed birth reply and a legacy refusal without using any saved profile', async () => {
     const t = talk();
     const { thread } = t.s.ports;
@@ -233,6 +250,9 @@ describe('a person requesting a reading from a specific site', () => {
 
   it.each([
     '02/29/2000',
+    ko.lunarBirth,
+    '2000-02-29 14:15 PM',
+    '2000-02-29 14:15 gender: unknown',
     '20000229',
     '01.02.03',
     'Feb 29, 2000',

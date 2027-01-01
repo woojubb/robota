@@ -74,7 +74,12 @@ export function readingRange(slot: number): string {
 }
 
 // Only the coarsened range is needed beyond this parser. Never infer a time zone from a birthday.
-function timeRange(text: string): number | null | undefined {
+function timeRange(input: string): number | null | undefined {
+  const text = input.replace(
+    /^(\d{1,2}:\d\d)(am|pm)$/iu,
+    (_: string, clock: string, period: string) =>
+      (period.toLowerCase() === 'am' ? '\uc624\uc804' : '\uc624\ud6c4') + clock,
+  );
   const match =
     /^(\uc624\uc804|\uc624\ud6c4|\ubc24|\uc800\ub141|\uc544\uce68|\uc0c8\ubcbd)?(\d{1,2})(?:\uc2dc(?:(\d{1,2})\ubd84|\ubc18)?|:(\d{2}))$/u.exec(
       text,
@@ -105,7 +110,7 @@ function timeRange(text: string): number | null | undefined {
 
 /** Keep a malformed standalone correction private (null). Other tasks return undefined. */
 export function readingBirthInput(text: string): IReadingBirth | null | undefined {
-  const words = text
+  const reply = text
     .trim()
     .normalize('NFKC')
     .replace(/^(?:\uc0dd\ub144\uc6d4\uc77c(?:\uc740|\uc774)?|date of birth|born|dob)\s*:?\s*/iu, '')
@@ -114,19 +119,33 @@ export function readingBirthInput(text: string): IReadingBirth | null | undefine
       '',
     )
     .trim();
+  const calendar = /^(\uc591\ub825|\uc74c\ub825|solar|lunar)\s*:?\s*/iu.exec(reply);
+  const words = reply.slice(calendar?.[0].length ?? 0);
   const date =
     /^(?:\d{4}\ub144\s*\d{1,2}\uc6d4\s*\d{1,2}\uc77c|\d{4}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{1,2})/u.exec(
       words,
     )?.[0] ?? words;
-  const rest = words
-    .slice(date.length)
+  const tail = words.slice(date.length);
+  const rest = tail
     .replace(/\s+/gu, '')
-    .replace(/^\uc0dd,?|^\ucd9c\uc0dd,?|^,/u, '');
-  const gender = /,?(\ub0a8\uc131|\ub0a8\uc790|\uc5ec\uc131|\uc5ec\uc790)$/u.exec(rest);
+    .replace(/^(?:\uc0dd|\ucd9c\uc0dd)?,?/u, '')
+    .replace(/(?:\uc5d0?\ud0dc\uc5b4\ub0ac\uc5b4(?:\uc694)?|\ucd9c\uc0dd)$/u, '');
+  const gender = /,?(\ub0a8\uc131|\ub0a8\uc790|\uc5ec\uc131|\uc5ec\uc790|male|female)$/iu.exec(
+    rest,
+  );
   const time = gender ? rest.slice(0, gender.index) : rest;
   const slot = time ? timeRange(time) : undefined;
-  if (time && slot === undefined) return;
+  // Do not infer a calendar conversion, split a run of digits, or give a
+  // standalone correction to the model just because a field is unsupported.
+  if (time && slot === undefined) {
+    const other = rest.replace(
+      /\uc591\ub825|\uc74c\ub825|\uc724\ub2ec|\ud3c9\ub2ec|\uc624\uc804|\uc624\ud6c4|\uc544\uce68|\ubc24|\uc800\ub141|\uc0c8\ubcbd|\uc2dc|\ubd84|\ubc18|\uc131\ubcc4|\ub0a8[\uc131\uc790]?|\uc5ec[\uc131\uc790]?|\ubaa8\ub984|\ubbf8\uc0c1|\ucd9c\uc0dd|\uc0dd|solar|lunar|am|pm|gender|female|male|unknown|[0-9:.,()]/giu,
+      '',
+    );
+    return other ? undefined : null;
+  }
   if (slot === null) return null;
+  if (/\d$/u.test(date) && /^\d/u.test(tail)) return null;
   const fields = /^(\d{4})\ub144\s*(\d{1,2})\uc6d4\s*(\d{1,2})\uc77c$/u.exec(date);
   const numeric = /^(\d{4})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{1,2})$/u.exec(date);
   const parts = fields ? fields.slice(1) : numeric && [numeric[1], numeric[3], numeric[4]];
@@ -146,12 +165,13 @@ export function readingBirthInput(text: string): IReadingBirth | null | undefine
       return null;
     return;
   }
+  if (/^(?:\uc74c\ub825|lunar)$/iu.test(calendar?.[1] ?? '')) return null;
   const value = parts.map((part) => part.padStart(2, '0')).join('-');
   if (!isDate(value)) return null;
   return {
     date: value,
     ...(slot !== undefined ? { slot } : {}),
-    ...(gender ? { gender: gender[1].startsWith('\ub0a8') ? 'male' : 'female' } : {}),
+    ...(gender ? { gender: /^(?:\ub0a8|male)/iu.test(gender[1]) ? 'male' : 'female' } : {}),
   };
 }
 
