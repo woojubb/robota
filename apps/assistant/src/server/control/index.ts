@@ -9,7 +9,7 @@ import {
   type TReadingSelection,
   type TRemoteAnswer,
 } from '../../shared/remote-browser';
-import { readingURL } from '../../shared/requested-site';
+import { readingURL, type IReadingDetails } from '../../shared/requested-site';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
 import type { IHost, IThread } from '../person/ports';
@@ -39,9 +39,10 @@ interface IKey {
 interface IReviewedDate {
   pos: number;
   id: string;
+  gender?: IReadingDetails['gender'];
 }
 
-export function createControl(core: ICore, host: IHost, dateFor: IThread['readingDateAt']) {
+export function createControl(core: ICore, host: IHost, birthFor: IThread['readingBirthAt']) {
   const { sql } = core;
   const browser = host.remoteBrowser;
   let leaving = false;
@@ -155,9 +156,17 @@ export function createControl(core: ICore, host: IHost, dateFor: IThread['readin
     try {
       // A one-use start binds both the exact public destination and the displayed assistant card.
       // Never accept a caller-supplied form value or send a date in a URL.
-      const date = reading && dateFor(reading.pos, reading.id);
-      const eligible = () =>
-        current() && !!reading && !!date && dateFor(reading.pos, reading.id) === date;
+      const birth = reading && birthFor(reading.pos, reading.id);
+      const eligible = () => {
+        if (!current() || !reading || !birth) return false;
+        if (reading.gender && birth.gender && birth.gender !== reading.gender) return false;
+        const latest = birthFor(reading.pos, reading.id);
+        return (
+          latest?.date === birth.date &&
+          latest.slot === birth.slot &&
+          latest.gender === birth.gender
+        );
+      };
       if (!(await host.sessionCurrent(key.session)) || !current()) return { status: 'closed' };
       if (reading && !eligible()) return { status: 'closed' };
       const access = webReviewed ? await reviewedNetwork() : 'origin';
@@ -197,10 +206,20 @@ export function createControl(core: ICore, host: IHost, dateFor: IThread['readin
         return { status: 'closed' };
       let prefill: TReadingSelection | undefined;
       if (reading) {
-        if (!date || !eligible()) return { status: 'closed' };
+        if (!birth || !eligible()) return { status: 'closed' };
         const authorize = async () =>
           eligible() && !!(await host.sessionCurrent?.(key.session)) && eligible();
-        const selection = await browser.fillReadingDate?.(id, date, authorize, eligible);
+        // An older date-only button cannot authorize additional fields.
+        const details: [] | [IReadingDetails] = reading.gender
+          ? [{ gender: reading.gender, ...(birth.slot !== undefined ? { slot: birth.slot } : {}) }]
+          : [];
+        const selection = await browser.fillReadingDate?.(
+          id,
+          birth.date,
+          authorize,
+          eligible,
+          ...details,
+        );
         if (!(await authorize()) || !eligible()) return { status: 'closed' };
         prefill = readingSelection(selection);
       }
@@ -251,8 +270,11 @@ export function createControl(core: ICore, host: IHost, dateFor: IThread['readin
       if (fields === 4) return open(key, url, true);
       const pos = body['readingAt'];
       const id = body['readingId'];
+      const gender = body['readingGender'];
+      if (gender !== undefined && gender !== 'male' && gender !== 'female')
+        return refuse('invalid');
       if (
-        fields !== 6 ||
+        fields !== (gender ? 7 : 6) ||
         url.href !== readingURL().href ||
         typeof pos !== 'number' ||
         !Number.isSafeInteger(pos) ||
@@ -261,7 +283,7 @@ export function createControl(core: ICore, host: IHost, dateFor: IThread['readin
         !/^[a-zA-Z0-9_-]{1,80}$/u.test(id)
       )
         return refuse('invalid');
-      return open(key, url, true, { pos, id });
+      return open(key, url, true, { pos, id, ...(gender ? { gender } : {}) });
     }
     if (action !== 'stop') {
       const request = screenAction(body, control);

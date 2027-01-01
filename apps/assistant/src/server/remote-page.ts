@@ -1,5 +1,5 @@
 import type { TReadingSelection } from '../shared/remote-browser';
-import { readingDate, readingURL } from '../shared/requested-site';
+import { readingDate, readingURL, type IReadingDetails } from '../shared/requested-site';
 import { fillDate, type IReadingMethods } from './reading-form';
 import { pointIn } from '../shared/browser-point';
 import {
@@ -189,13 +189,16 @@ export function remotePage(
       date: string,
       current: () => Promise<boolean>,
       active: () => boolean,
+      details?: IReadingDetails,
     ): Promise<TReadingSelection> {
       if (ended || !freshReading) return 'manual';
       freshReading = false;
       try {
         if (readingDate(date) !== date || !active() || !(await current()) || ended || !active())
           return 'manual';
-        return await connected((send) => fillDate(send, date, current, () => !ended && active()));
+        return await connected((send) =>
+          fillDate(send, date, current, () => !ended && active(), details),
+        );
       } catch {
         // A transport failure cannot establish a selection.
         return 'unavailable';

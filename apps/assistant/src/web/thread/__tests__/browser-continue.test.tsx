@@ -308,6 +308,65 @@ const viewer =
 const open = { status: 'open', viewer, remainingMs: 100_000 } as const;
 const offer = () => screen.queryByText(/2000-02-29/, { selector: 'button' });
 
+it.each(LOCALES)(
+  'previews the time range and sends only the chosen gender and card references in %s',
+  async (locale) => {
+    vi.setSystemTime(new Date(last.at));
+    const labels = words[locale].remote;
+    const timed = {
+      ...date,
+      text: '2000\ub144 2\uc6d4 29\uc77c\uc0dd \uc624\ud6c4 1\uc2dc 5\ubd84',
+    };
+    const { calls } = renderOnDesk(
+      <Shell />,
+      { items: [timed, reply, follow, last] },
+      { 'POST /remote-browser': () => ({ ...open, prefill: 'filled' }) },
+      locale,
+    );
+    const summary = screen.getByText(
+      fill(labels.birthPreview, { date: date.text, time: '11:30–13:29' }),
+    );
+    for (const name of [labels.male, labels.female]) {
+      const described = button(name).getAttribute('aria-describedby');
+      expect(described).toContain(summary.id);
+      expect(described).toContain(screen.getByText(labels.selectNotice).id);
+    }
+    expect(button(labels.manualDate)).toBeTruthy();
+    expect(offer()).toBeNull();
+    expect(calls).toEqual([]);
+    await act(async () => fireEvent.click(button(labels.male)));
+    expect(calls.map((call) => call.body)).toEqual([
+      {
+        action: 'start',
+        readingAt: last.pos,
+        readingId: last.id,
+        readingGender: 'male',
+        control: expect.any(String),
+        network: 'web',
+        url: 'https://search.naver.com/search.naver?query=%EC%98%A4%EB%8A%98%EC%9D%98+%EC%9A%B4%EC%84%B8',
+      },
+    ]);
+    expect(screen.getByText(labels.dateSelected)).toBeTruthy();
+  },
+);
+
+it('honors an explicit gender, including the time range that crosses midnight', async () => {
+  vi.setSystemTime(new Date(reply.at));
+  const timed = {
+    ...date,
+    text: '2000\ub144 2\uc6d4 29\uc77c\uc0dd \uc624\ud6c4 11\uc2dc 45\ubd84 \uc5ec\uc131',
+  };
+  const { calls } = renderOnDesk(
+    <Shell />,
+    { items: [timed, reply] },
+    { 'POST /remote-browser': () => ({ ...open, prefill: 'filled' }) },
+  );
+  expect(screen.getByText(/23:30–01:29/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: t.remote.male })).toBeNull();
+  await act(async () => fireEvent.click(button(t.remote.female)));
+  expect(calls[0]?.body).toMatchObject({ readingGender: 'female', readingId: reply.id });
+});
+
 it.each(LOCALES)('only selects a visible date on a single explicit click in %s', async (locale) => {
   vi.setSystemTime(new Date(last.at));
   const labels = words[locale].remote;
@@ -324,6 +383,11 @@ it.each(LOCALES)('only selects a visible date on a single explicit click in %s',
     locale,
   );
   const select = button(fill(labels.selectDate, { date: date.text }));
+  expect(
+    screen.getByText(fill(labels.birthPreview, { date: date.text, time: labels.unknownTime })),
+  ).toBeTruthy();
+  expect(button(labels.male)).toBeTruthy();
+  expect(button(labels.female)).toBeTruthy();
   expect(select.getAttribute('aria-describedby')).toContain(
     screen.getByText(labels.selectNotice).id,
   );
@@ -383,6 +447,8 @@ it('offers only a recent person date until a newer message, deletion or expiry',
   expect(offer()).toBeTruthy();
   act(() => vi.advanceTimersByTime(29 * 60_000));
   expect(offer()).toBeNull();
+  expect(screen.queryByRole('button', { name: t.remote.male })).toBeNull();
+  expect(screen.queryByRole('button', { name: t.remote.female })).toBeNull();
   expect(calls).toEqual([]);
 });
 

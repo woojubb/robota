@@ -57,15 +57,76 @@ export function readingDestination(text: string): URL | undefined {
 
 export const READING_CONTEXT_MS = 30 * 60_000;
 
-/** Ambiguous standalone replies need the same privacy as valid dates, without authorizing a value.
- * Return null for a date-like answer and undefined for unrelated conversation. */
-export function readingDateInput(text: string): string | null | undefined {
-  const date = text
+export interface IReadingDetails {
+  gender: 'male' | 'female';
+  slot?: number;
+}
+
+export interface IReadingBirth extends Partial<IReadingDetails> {
+  date: string;
+}
+
+/** The form offers twelve two-hour intervals, beginning at 23:30 local wall time. */
+export function readingRange(slot: number): string {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= 12) throw new RangeError('Invalid time range');
+  const hour = (offset: number) => String((slot * 2 + offset) % 24).padStart(2, '0');
+  return hour(23) + ':30–' + hour(1) + ':29';
+}
+
+// Only the coarsened range is needed beyond this parser. Never infer a time zone from a birthday.
+function timeRange(text: string): number | null | undefined {
+  const match =
+    /^(\uc624\uc804|\uc624\ud6c4|\ubc24|\uc800\ub141|\uc544\uce68|\uc0c8\ubcbd)?(\d{1,2})(?:\uc2dc(?:(\d{1,2})\ubd84|\ubc18)?|:(\d{2}))$/u.exec(
+      text,
+    );
+  if (!match)
+    return /^[\d:\uc624\uc804\ud6c4\ubc24\uc800\ub141\uc544\uce68\uc0c8\ubcbd\uc2dc\ubd84\ubc18]+$/u.test(
+      text,
+    )
+      ? null
+      : undefined;
+  const [, period, hours, minutes, numeric] = match;
+  let h = Number(hours);
+  const m = Number(minutes ?? numeric ?? (text.endsWith('\ubc18') ? 30 : 0));
+  if (h > 23 || m > 59) return null;
+  if (period) {
+    if (h === 0 || h > 12) return null;
+    if (period === '\uc624\uc804' || period === '\uc624\ud6c4')
+      h = (h % 12) + (period === '\uc624\ud6c4' ? 12 : 0);
+    if (period === '\ubc24' || period === '\uc800\ub141') {
+      if (h === 12 && period === '\ubc24') h = 0;
+      else if (h >= 6 && h <= 11) h += 12;
+      else return null;
+    }
+    if ((period === '\uc544\uce68' || period === '\uc0c8\ubcbd') && h === 12) return null;
+  }
+  return Math.floor(((h * 60 + m + 30) % 1440) / 120);
+}
+
+/** Keep a malformed standalone correction private (null). Other tasks return undefined. */
+export function readingBirthInput(text: string): IReadingBirth | null | undefined {
+  const words = text
     .trim()
     .normalize('NFKC')
     .replace(/^(?:\uc0dd\ub144\uc6d4\uc77c(?:\uc740|\uc774)?|date of birth|born|dob)\s*:?\s*/iu, '')
-    .replace(/(?:\uc774\uc57c|\uc785\ub2c8\ub2e4|\uc774\uc5d0\uc694|\uc608\uc694)?[.]?$/u, '')
+    .replace(
+      /(?:\uc774\uc57c|\uc785\ub2c8\ub2e4|\uc774\uc5d0\uc694|\uc608\uc694|\uc57c)?[.]?$/u,
+      '',
+    )
     .trim();
+  const date =
+    /^(?:\d{4}\ub144\s*\d{1,2}\uc6d4\s*\d{1,2}\uc77c|\d{4}\s*[./-]\s*\d{1,2}\s*[./-]\s*\d{1,2})/u.exec(
+      words,
+    )?.[0] ?? words;
+  const rest = words
+    .slice(date.length)
+    .replace(/\s+/gu, '')
+    .replace(/^\uc0dd,?|^\ucd9c\uc0dd,?|^,/u, '');
+  const gender = /,?(\ub0a8\uc131|\ub0a8\uc790|\uc5ec\uc131|\uc5ec\uc790)$/u.exec(rest);
+  const time = gender ? rest.slice(0, gender.index) : rest;
+  const slot = time ? timeRange(time) : undefined;
+  if (time && slot === undefined) return;
+  if (slot === null) return null;
   const fields = /^(\d{4})\ub144\s*(\d{1,2})\uc6d4\s*(\d{1,2})\uc77c$/u.exec(date);
   const numeric = /^(\d{4})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{1,2})$/u.exec(date);
   const parts = fields ? fields.slice(1) : numeric && [numeric[1], numeric[3], numeric[4]];
@@ -86,10 +147,15 @@ export function readingDateInput(text: string): string | null | undefined {
     return;
   }
   const value = parts.map((part) => part.padStart(2, '0')).join('-');
-  return isDate(value) ? value : null;
+  if (!isDate(value)) return null;
+  return {
+    date: value,
+    ...(slot !== undefined ? { slot } : {}),
+    ...(gender ? { gender: gender[1].startsWith('\ub0a8') ? 'male' : 'female' } : {}),
+  };
 }
 
 /** Only a complete year-first calendar date can be offered for a reviewed form. */
 export function readingDate(text: string): string | undefined {
-  return readingDateInput(text) ?? undefined;
+  return readingBirthInput(text)?.date;
 }

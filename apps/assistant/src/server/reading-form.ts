@@ -1,5 +1,5 @@
 import type { TReadingSelection } from '../shared/remote-browser';
-import { readingURL } from '../shared/requested-site';
+import { readingRange, readingURL, type IReadingDetails } from '../shared/requested-site';
 import type { INavigationMethods } from './remote-navigation';
 
 export interface IReadingMethods extends INavigationMethods {
@@ -51,9 +51,26 @@ const READY = String.raw`new Promise(resolve => {
   check();
 })`;
 
-// Only the reviewed dropdown gets synthetic, already-cancelled clicks. Never follow its
+// The site's captions include both a symbol and a time range. Require the complete
+// ordered list so a stale position can never silently pick a different range.
+const BANDS = [
+  '\u5b50(\uc790)',
+  '\u4e11(\ucd95)',
+  '\u5bc5(\uc778)',
+  '\u536f(\ubb18)',
+  '\u8fb0(\uc9c4)',
+  '\u5df3(\uc0ac)',
+  '\u5348(\uc624)',
+  '\u672a(\ubbf8)',
+  '\u7533(\uc2e0)',
+  '\u9149(\uc720)',
+  '\u620c(\uc220)',
+  '\u4ea5(\ud574)',
+].map((symbol, slot) => symbol + readingRange(slot).replace('–', '~'));
+
+// Only the reviewed dropdowns get synthetic, already-cancelled clicks. Never follow their
 // tracking anchors. All checks and clicks run synchronously before the viewer is issued.
-const SELECT = String.raw`function(expected, date) {
+const SELECT = String.raw`function(expected, date, gender, time) {
   const one = (parent, selector) => {
     const nodes = parent?.querySelectorAll(selector);
     return nodes?.length === 1 ? nodes[0] : null;
@@ -64,18 +81,19 @@ const SELECT = String.raw`function(expected, date) {
   const box = one(form, '.pop_select_box._dateCustomSelect');
   const trigger = this;
   const visible = node => node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const captions = ['\uc131\ubcc4', '\uc591\ub825', '\ubaa8\ub984'];
   const valid = () => window === window.top && location.href.replace(/#$/, '').replace('%20', '+') === expected &&
     form && box && one(document, section) === form && one(form, '.pop_select_box._dateCustomSelect') === box &&
     one(box, ':scope > a.select_pop._trigger') === trigger && visible(trigger) &&
     label(one(form, '.tab_wrap._tabContainer [aria-selected="true"]')) === '\uc624\ub298\uc6b4\uc138' &&
-    Array.from(form.querySelectorAll('._togglePanelSelect ._trigger ._label'), label).join('/') ===
-      '\uc131\ubcc4/\uc591\ub825/\ubaa8\ub984' &&
+    Array.from(form.querySelectorAll('._togglePanelSelect ._trigger ._label'), label).join('/') === captions.join('/') &&
     one(form, 'input._remember[type="checkbox"]')?.checked === false &&
     label(one(form, 'button._resultBtn')) === '\uc6b4\uc138\ud655\uc778\ud558\uae30';
+  const safe = link => link instanceof HTMLAnchorElement &&
+    !link.matches('[target],[download],[ping]') && !link.querySelector('button,input,select,textarea,a');
   const click = link => {
-    if (!valid() || !(link instanceof HTMLAnchorElement) || !visible(link) ||
-        link.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[contenteditable],button,label') ||
-        link.matches('[target],[download],[ping]') || link.querySelector('button,input,select,textarea,a')) return false;
+    if (!valid() || !safe(link) || !visible(link) ||
+        link.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[contenteditable],button,label')) return false;
     const event = new MouseEvent('click', { bubbles: true, cancelable: true, view: window });
     event.preventDefault();
     link.dispatchEvent(event);
@@ -88,7 +106,34 @@ const SELECT = String.raw`function(expected, date) {
     const caption = label(trigger).match(/^\uc0dd\ub144\uc6d4\uc77c(\d{4})\ub144(\d{1,2})\uc6d4(\d{1,2})\uc77c$/u);
     return caption && values.every((value,i) => Number(value) === Number(caption[i+1]));
   };
-  if (!valid() || expanded() || lists().length !== 3) return 'changed';
+  // Bind the original controls and check their full options before the first edit.
+  // Recheck the captions and selected rows after each edit, including the final one.
+  const panel = (name, field, options, target) => {
+    const selector = '.system_select_box > .' + name + '._togglePanelSelect > .select_group._trigger[role="tablist"]';
+    const root = one(form, selector);
+    const button = one(root, ':scope > a.btn_select');
+    const list = one(root, ':scope > .group_wrap._layer_panel > ul.group_list[role="tablist"]');
+    const rows = ':scope > li.group_item[role="tab"] > a:only-child';
+    const links = Array.from(list?.querySelectorAll(rows) ?? []);
+    const check = open => {
+      if (!root || one(form, selector) !== root || root.getAttribute('aria-expanded') !== String(open) ||
+          !safe(button) || !visible(button) || one(root, ':scope > a.btn_select') !== button ||
+          label(one(button, '._label')) !== captions[field] || links.length !== options.length ||
+          list?.children.length !== options.length || !root.contains(list)) return false;
+      const current = list.querySelectorAll(rows);
+      return current.length === links.length && links.every((link,i) =>
+        current[i] === link && safe(link) && label(link) === options[i] &&
+        link.parentElement.getAttribute('aria-selected') === String(options[i] === captions[field]));
+    };
+    return { button, field, options, target, links, check };
+  };
+  const panels = gender === undefined ? [] : [
+    panel('gender', 0, ['\ub0a8\uc131','\uc5ec\uc131','\uc131\ubcc4'], gender),
+    panel('time', 2, ['\ubaa8\ub984', ...${JSON.stringify(BANDS)}], time),
+  ];
+  const ready = opened => valid() && !expanded() && panels.every(p => p.check(p === opened)) &&
+    (!panels.length || one(form, '.system_select_box > .year._togglePanelSelect > ._trigger')?.getAttribute('aria-expanded') === 'false');
+  if (!ready() || lists().length !== 3) return 'changed';
   const initial = Array.from(lists(), selected);
   if (!matches(initial)) return 'changed';
   const [y, m, d] = initial.map(Number);
@@ -118,8 +163,16 @@ const SELECT = String.raw`function(expected, date) {
     if (!link || (selected(lists()[i]) !== wanted[i] && !click(link))) return false;
     if (!valid() || selected(lists()[i]) !== wanted[i]) return false;
   }
-  return expanded() && click(trigger) && valid() && !expanded() && matches(wanted) &&
-    lists().length === 3 && wanted.every((value, i) => selected(lists()[i]) === value);
+  const complete = opened => ready(opened) && matches(wanted) && lists().length === 3 &&
+    wanted.every((value, i) => selected(lists()[i]) === value);
+  if (!expanded() || !click(trigger) || !complete()) return false;
+  for (const p of panels) {
+    if (p.target === undefined) continue;
+    if (!click(p.button) || !complete(p) || !click(p.links[p.target])) return false;
+    captions[p.field] = p.options[p.target];
+    if (!complete()) return false;
+  }
+  return true;
 }`;
 
 export async function fillDate(
@@ -127,7 +180,18 @@ export async function fillDate(
   date: string,
   current: () => Promise<boolean>,
   active: () => boolean,
+  details?: IReadingDetails,
 ): Promise<TReadingSelection> {
+  if (
+    details !== undefined &&
+    (!details ||
+      (details.gender !== 'male' && details.gender !== 'female') ||
+      (details.slot !== undefined &&
+        (!Number.isInteger(details.slot) || details.slot < 0 || details.slot >= BANDS.length)))
+  )
+    return 'manual';
+  const fields = details ? [{ value: details.gender === 'male' ? 0 : 1 }] : [];
+  if (details?.slot !== undefined) fields.push({ value: details.slot + 1 });
   const expected = readingURL().href;
   const top = async () => (await send('Page.getFrameTree')).frameTree.frame;
   // A new target can be visible before its first navigation commits. Never wait out
@@ -147,11 +211,7 @@ export async function fillDate(
     if (next.id !== original.id) return 'changed';
     original = next;
   }
-  if (
-    !original.loaderId ||
-    original.urlFragment ||
-    original.url.replace('%20', '+') !== expected
-  )
+  if (!original.loaderId || original.urlFragment || original.url.replace('%20', '+') !== expected)
     return 'changed';
   const unchanged = async () => {
     const frame = await top();
@@ -186,7 +246,7 @@ export async function fillDate(
       const { result, exceptionDetails } = await send('Runtime.callFunctionOn', {
         objectId,
         functionDeclaration: SELECT,
-        arguments: [{ value: expected }, { value: date }],
+        arguments: [{ value: expected }, { value: date }, ...fields],
         returnByValue: true,
         silent: true,
       });

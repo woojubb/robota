@@ -52,7 +52,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
   const ports = {} as IPorts;
   const thread = createThread(core, ports, host);
   const turns = createTurns(core, ports, host);
-  const control = createControl(core, host, thread.port.readingDateAt);
+  const control = createControl(core, host, thread.port.readingBirthAt);
   const own = createOwn(core, ports, host);
   const agenda = createAgenda(core, ports, host);
   const memory = createMemory(core, ports, host);
