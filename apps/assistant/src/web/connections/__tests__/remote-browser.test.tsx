@@ -478,6 +478,38 @@ it('refuses a mismatched address before any reading can be opened', () => {
   expect(calls).toEqual([]);
 });
 
+for (const locale of LOCALES) {
+  const labels = words[locale];
+  it.each([
+    ['incomplete', labels.remote.readingIncomplete],
+    ['rejected', labels.remote.readingRejected],
+    ['model', labels.remote.readingFailed],
+    [undefined, labels.help.unavailable],
+  ] as const)('retains the tab on %s reading failure in ' + locale, async (reason, message) => {
+    const { calls } = renderOnDesk(
+      reading('love'),
+      {},
+      {
+        [route]: ({ body }) => {
+          const action = (body as { action: string }).action;
+          if (action === 'interpret') return { status: 'unavailable', reason };
+          return action === 'start' ? open : closed;
+        },
+      },
+      locale,
+    );
+    await click(labels.remote.readingStart);
+    const tab = frame();
+    if (!tab) throw new Error('No live tab');
+    fireEvent.load(tab);
+    await click(labels.remote.readLove);
+    expect(screen.getByRole('alert').textContent).toBe(message);
+    expect(frame()).toBe(tab);
+    expect(calls).toHaveLength(2);
+    await click(labels.remote.end);
+  });
+}
+
 it('retains the same result page on missing evidence and clears a previous interpretation', async () => {
   let results = 0;
   const { calls } = renderOnDesk(
