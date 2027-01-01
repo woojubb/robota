@@ -210,7 +210,7 @@ it('drops an unchanged repeated move, never guessing at a different destination'
 
 it('does not cross a shared allowance or use the final observation to start another move', async () => {
   const { send, s, put, advance } = await setup();
-  for (let i = 0; i < 5; i++) s.core.takeToday('remoteScreenRequests', 6);
+  for (let i = 0; i < 11; i++) s.core.takeToday('remoteScreenRequests', 12);
   expect(await send(start)).toEqual({ status: 'limit' });
   expect(await send({ ...start, run: next })).toEqual({ status: 'limit' });
   expect(put).toHaveBeenCalledTimes(1);

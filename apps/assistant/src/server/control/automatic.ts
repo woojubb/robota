@@ -10,7 +10,7 @@ import { screenReply } from '../screen-model';
 import type { TMove } from '../remote-navigation';
 import { decide, directions } from './decision';
 
-export const ASKS_PER_DAY = 6;
+export const ASKS_PER_DAY = 12;
 type TRequest = Extract<TRemoteRequest, { run: string }>;
 interface ITask {
   run: string;

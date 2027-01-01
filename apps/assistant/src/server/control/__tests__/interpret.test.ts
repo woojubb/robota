@@ -176,7 +176,7 @@ it('shares the screen allowance and consumes earlier click proposals', async () 
 
 it('declines before capturing an unnecessary frame when the daily allowance is gone', async () => {
   const { s, send, browser, put } = await setup();
-  for (let i = 0; i < 6; i++) s.core.takeToday('remoteScreenRequests', 6);
+  for (let i = 0; i < 12; i++) s.core.takeToday('remoteScreenRequests', 12);
   expect(await send(read)).toEqual({ status: 'limit' });
   expect(browser.snapshot).not.toHaveBeenCalled();
   expect(put).not.toHaveBeenCalled();

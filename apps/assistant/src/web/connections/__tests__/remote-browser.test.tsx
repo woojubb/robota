@@ -382,6 +382,33 @@ const click = async (label: string) => {
 
 const seen = { status: 'interpreted', text: 'From the visible result only' } as const;
 
+for (const scope of ['person', 'service'] as const) {
+  it.each(LOCALES)(
+    'explains the ' + scope + ' launch limit and daily reset in %s',
+    async (locale) => {
+      const labels = words[locale].remote;
+      const { calls } = renderOnDesk(
+        scope === 'person' ? <ContinueInBrowser url={site} /> : reading('love'),
+        {},
+        { [route]: () => ({ status: 'limit', scope }) },
+        locale,
+      );
+      if (scope === 'person') await start(labels);
+      else await click(labels.readingStart);
+      const alert = screen.getByRole('alert').textContent;
+      expect(alert).toContain(locale === 'ko' ? '09:00' : '00:00 UTC');
+      if (scope === 'person') expect(alert).toBe(labels.personLimit.replace('{count}', '12'));
+      else {
+        expect(alert).toBe(labels.serviceLimit);
+        expect(alert).not.toContain('12');
+        expect(alert).not.toContain('40');
+      }
+      expect(frame()).toBeNull();
+      expect(calls).toHaveLength(1);
+    },
+  );
+}
+
 it.each(LOCALES)(
   'opens the disclosed query once and reads only a chosen frame in %s',
   async (locale) => {
