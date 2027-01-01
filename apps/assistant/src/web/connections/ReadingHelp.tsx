@@ -1,4 +1,5 @@
 /** A person chooses a single visible result. Selecting a date never requests a screen capture. */
+import { Action } from '@robota-sdk/product-design';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -7,7 +8,8 @@ import { readingRange, type IReadingBirth } from '../../shared/requested-site';
 import { useDesk } from '../app/desk';
 import { fill, useLocale, useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
-import { Button } from '../ui';
+import { Button, Icon } from '../ui';
+import { ViewerPanel } from './ViewerPanel';
 
 export type TReading = Extract<TRemoteRequest, { action: 'interpret' }>['focus'];
 type TNotice =
@@ -131,6 +133,7 @@ export function ReadingHelp({
   children,
 }: IReadingHelp) {
   const locale = useLocale();
+  const share = useId();
   const { remote: t, help } = useWords(words);
   const { call } = useDesk();
   const [notice, setNotice] = useState<TNotice>();
@@ -217,22 +220,28 @@ export function ReadingHelp({
   };
   return (
     <>
-      <section className="remote-help remote-reading">
-        {prefill && !answer ? <p role="status">{selection[prefill]}</p> : null}
-        <div className="remote-help-actions">
-          <p>{t.readingShare}</p>
-          <Button kind="main" disabled={disabled} onClick={() => void read()}>
-            {focus === 'love' ? t.readLove : t.readDaily}
-          </Button>
-        </div>
+      <ViewerPanel title={focus === 'love' ? t.loveTitle : t.dailyTitle} stage={notice}>
         {notice ? <p role={notice === 'pending' ? 'status' : 'alert'}>{messages[notice]}</p> : null}
+        {prefill && !notice && !answer ? <p role="status">{selection[prefill]}</p> : null}
         {answer ? (
           <div role="status" className="reading-answer">
             <strong>{t.readingResult}</strong>
             <bdi>{answer}</bdi>
           </div>
         ) : null}
-      </section>
+        <div className="remote-share">
+          <p id={share}>{t.readingShare}</p>
+          <Action
+            variant="primary"
+            icon={<Icon name="talk" />}
+            label={focus === 'love' ? t.readLove : t.readDaily}
+            aria-describedby={share}
+            size="lg"
+            isDisabled={disabled}
+            onClick={() => void read()}
+          />
+        </div>
+      </ViewerPanel>
       {children(locked, true)}
     </>
   );
